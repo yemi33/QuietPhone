@@ -1,0 +1,1 @@
+<resources><style name="Theme.Quiet" parent="android:Theme.Material.Light.NoActionBar"><item name="android:windowLightStatusBar">true</item></style></resources>
