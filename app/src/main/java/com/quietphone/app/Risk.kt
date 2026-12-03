@@ -4,6 +4,7 @@ data class AppFacts(
     val pkg: String, val name: String,
     val fromStore: Boolean, val hasIcon: Boolean, val drawsOverApps: Boolean,
     val accessibilityOn: Boolean, val deviceAdmin: Boolean, val isHomeScreen: Boolean,
+    val isLauncher: Boolean,
     val canInstallApps: Boolean, val fullScreenAlerts: Boolean, val daysInstalled: Int,
 )
 enum class Level { BAD, CHECK, OK }
@@ -26,6 +27,7 @@ object Risk {
         clue(a.accessibilityOn, 3, R.string.r_access)
         clue(a.deviceAdmin, 3, R.string.r_admin)
         clue(a.isHomeScreen, 3, R.string.r_home)
+        clue(a.isLauncher && !a.isHomeScreen, 3, R.string.r_launcher)
         clue(a.drawsOverApps, 2, R.string.r_over)
         clue(JUNK.containsMatchIn(a.name), 2, R.string.r_junk)
         clue(a.canInstallApps, 1, R.string.r_inst)

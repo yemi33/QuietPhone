@@ -9,6 +9,8 @@ import java.time.LocalDate
 
 /** Live state shared by the service and the screens. */
 object Live {
+    /** True only while the screen guard is really connected, not just switched on in settings. */
+    val guard = MutableStateFlow(false)
     val running = MutableStateFlow(false)
     val recentBlocked = MutableStateFlow<List<String>>(emptyList())
     val blockedToday = MutableStateFlow(0)
@@ -40,6 +42,9 @@ class Store(private val c: Context) {
     var trusted: Set<String> get() = p.getStringSet("trusted", emptySet())!!.toSet(); set(v) = p.edit { putStringSet("trusted", v) }
 
     var alertsOn: Boolean get() = p.getBoolean("alerts", true); set(v) = p.edit { putBoolean("alerts", v) }
+    var lockSettings: Boolean get() = p.getBoolean("lockSettings", true); set(v) = p.edit { putBoolean("lockSettings", v) }
+    var settingsOpenUntil: Long get() = p.getLong("settingsOpen", 0); set(v) = p.edit { putLong("settingsOpen", v) }
+    fun settingsLocked() = lockSettings && System.currentTimeMillis() > settingsOpenUntil
     var countDay: String get() = p.getString("countDay", "")!!; set(v) = p.edit { putString("countDay", v) }
     var count: Int get() = p.getInt("count", 0); set(v) = p.edit { putInt("count", v) }
     var coverAds: Boolean get() = p.getBoolean("cover", true); set(v) = p.edit { putBoolean("cover", v) }

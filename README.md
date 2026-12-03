@@ -21,7 +21,15 @@ Explain the app to him first. It can see his screen, and it texts you about new 
 8. Tap Check my apps and clean up. Confirm each removal.
 9. Set battery use for QuietPhone to Unrestricted. On Samsung, also add it to Never sleeping apps.
 10. Open his bank app and make a call. If a bank app refuses to run, turn off QuietPhone's Accessibility access while using it.
-11. Turn USB debugging off.
+11. Let QuietPhone undo risky changes made by other apps (optional):
+
+    ```bash
+    ~/Library/Android/sdk/platform-tools/adb shell pm grant com.quietphone.app android.permission.WRITE_SECURE_SETTINGS
+    ```
+
+12. Turn USB debugging off.
+
+After installing an update, turn QuietPhone off and on in Accessibility. Android can leave the old copy switched on but not working. Then check that the app's home screen is green.
 
 For Korean, set the phone to Korean, or on Android 13+ change only this app: Settings > Apps > QuietPhone > Language.
 
@@ -33,7 +41,11 @@ For Korean, set the phone to Korean, or on Android 13+ change only this app: Set
 - Payment alerts cover card forms, Google Play purchases and common pay apps. They alert you but don't stop the payment, except that the install lock also blocks Google Play screens. Other payments can be missed.
 - Texts need a SIM with signal. They may cost money. Limit: 20 a day.
 - It uses the phone's one VPN slot, so it can't run beside another VPN.
-- He can still turn it off in Android settings.
+- He can still turn it off: menus inside Settings are often not blocked, and uninstalling is never blocked. You get a text if it is turned off, unless the app is removed or force-stopped.
+- Settings protection only catches known screens, and phone makers name them differently. Test it on his phone.
+- It can undo a new Accessibility service, notification reader or keyboard, if step 11 was done. It can only warn about the home screen and device admin, and can't undo "draw over apps".
+- It can't stop another app from running. It covers that app's pop-ups and helps you remove it.
+- Emergency: if a cover gets in the way, use Family settings > Turn off ad covers, or restart in safe mode.
 
 ## Strong lock (optional, not tested)
 

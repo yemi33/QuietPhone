@@ -119,6 +119,9 @@ private fun Field(label: String, value: String, type: KeyboardType, onChange: (S
         keyboardOptions = KeyboardOptions(keyboardType = type))
 }
 
+/** Family came in with the PIN, so let them change settings for a few minutes. */
+private fun android.content.Context.goFamily(s: Store, i: Intent) { s.settingsOpenUntil = System.currentTimeMillis() + 300_000; go(i) }
+
 /** Opens a settings page, which some phones leave out. */
 private fun android.content.Context.go(i: Intent) {
     val c = this
@@ -149,11 +152,12 @@ private fun Home(store: Store, go: (Screen) -> Unit) {
     val c = LocalContext.current
     val running by Live.running.collectAsStateWithLifecycle()
     val count by Live.blockedToday.collectAsStateWithLifecycle()
-    var guard by remember { mutableStateOf(true) }
+    val guard by Live.guard.collectAsStateWithLifecycle()
+    var strangeHome by remember { mutableStateOf(false) }
     var conflict by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
-        guard = Phone.guardOn(c); conflict = Phone.privateDnsConflict(c); paused = System.currentTimeMillis() < store.pausedUntil
+        strangeHome = Phone.home(c)?.first?.let { it !in store.trusted && Phone.app(c, it, store) != null } == true; conflict = Phone.privateDnsConflict(c); paused = System.currentTimeMillis() < store.pausedUntil
         onPauseOrDispose { }
     }
     LaunchedEffect(paused) {
@@ -161,6 +165,7 @@ private fun Home(store: Store, go: (Screen) -> Unit) {
     }
     val vpn = rememberLauncherForActivityResult(StartActivityForResult()) { if (it.resultCode == Activity.RESULT_OK) AdBlockService.start(c) }
     val startVpn = {
+        store.settingsOpenUntil = maxOf(store.settingsOpenUntil, System.currentTimeMillis() + 60_000)
         val ask = VpnService.prepare(c)
         if (ask == null) AdBlockService.start(c) else vpn.launch(ask)
     }
@@ -184,6 +189,7 @@ private fun Home(store: Store, go: (Screen) -> Unit) {
         }
         if (!running) Big(c.tr(R.string.turn_on), onClick = turnOn)
         if (!guard) Big(c.tr(R.string.turn_on_covers)) { c.go(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        if (strangeHome) Big(c.tr(R.string.home_fix)) { c.go(Intent(Settings.ACTION_HOME_SETTINGS)) }
         Big(c.tr(R.string.popped), Sand) { go(Screen.POPUP) }
         Big(c.tr(R.string.check_apps), Sand) { go(Screen.APPS) }
         if (store.phone.isNotBlank()) Big(c.tr(R.string.call_family), Sand) { c.go(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", store.phone, null))) }
@@ -285,6 +291,7 @@ private fun EnterPin(store: Store, back: () -> Unit, ok: () -> Unit) {
 private fun Family(store: Store, back: () -> Unit) {
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
+    val guardLive by Live.guard.collectAsStateWithLifecycle()
     val running by Live.running.collectAsStateWithLifecycle()
     val recent by Live.recentBlocked.collectAsStateWithLifecycle()
     var tick by remember { mutableIntStateOf(0) }
@@ -296,15 +303,15 @@ private fun Family(store: Store, back: () -> Unit) {
         Page(c.tr(R.string.family_settings), back) {
             Head(c.tr(R.string.checklist))
             Body((if (Phone.canSeeUsage(c)) c.tr(R.string.done) else c.tr(R.string.todo)) + c.tr(R.string.c_usage))
-            Small(c.tr(R.string.usage)) { c.go(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            Small(c.tr(R.string.usage)) { c.goFamily(store, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
             Body(c.tr(R.string.c_vpn))
-            Small(c.tr(R.string.vpn)) { c.go(Intent(Settings.ACTION_VPN_SETTINGS)) }
+            Small(c.tr(R.string.vpn)) { c.goFamily(store, Intent(Settings.ACTION_VPN_SETTINGS)) }
             Body((if (Phone.privateDnsConflict(c)) c.tr(R.string.todo) else c.tr(R.string.done)) + c.tr(R.string.c_dns))
             Body(c.tr(R.string.c_unknown))
-            Small(c.tr(R.string.unknown)) { c.go(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)) }
+            Small(c.tr(R.string.unknown)) { c.goFamily(store, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)) }
 
-            Body((if (Phone.guardOn(c)) c.tr(R.string.done) else c.tr(R.string.todo)) + c.tr(R.string.c_access))
-            Small(c.tr(R.string.access)) { c.go(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            Body((if (guardLive) c.tr(R.string.done) else c.tr(R.string.todo)) + c.tr(R.string.c_access))
+            Small(c.tr(R.string.access)) { c.goFamily(store, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
 
             Head(c.tr(R.string.h_texts))
             Body(when {
@@ -342,6 +349,12 @@ private fun Family(store: Store, back: () -> Unit) {
                 Small(c.tr(R.string.turn_off)) { AdBlockService.stop(c); back() }
             }
 
+            Head(c.tr(R.string.h_settings))
+            Body(c.tr(if (!store.lockSettings) R.string.set_off else if (store.settingsLocked()) R.string.set_on else R.string.set_open))
+            Body(c.tr(if (Watch.canUndo(c)) R.string.undo_on else R.string.undo_off))
+            Small(c.tr(R.string.set_allow)) { store.settingsOpenUntil = System.currentTimeMillis() + 900_000; tick++ }
+            Small(c.tr(if (store.lockSettings) R.string.set_turn_off else R.string.set_turn_on)) { store.lockSettings = !store.lockSettings; store.settingsOpenUntil = 0; tick++ }
+            Small(c.tr(R.string.home_pick)) { c.goFamily(store, Intent(Settings.ACTION_HOME_SETTINGS)) }
             Head(c.tr(R.string.h_install))
             Body(if (!store.lockInstalls) c.tr(R.string.i_off) else if (store.installsLocked()) c.tr(R.string.i_on) else c.tr(R.string.i_open))
             Small(c.tr(R.string.i_allow)) { store.installsOpenUntil = System.currentTimeMillis() + 900_000; tick++ }

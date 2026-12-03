@@ -148,4 +148,27 @@
     <string name="guard_name">QuietPhone ad cover</string>
     <string name="sent">Sent</string>
     <string name="not_sent">Not sent</string>
+    <string name="r_launcher">Is a home screen replacement</string>
+    <string name="m_home">The home screen was changed to %1$s.</string>
+    <string name="m_undone">%1$s tried to change a phone setting. It was changed back.</string>
+    <string name="m_power">%1$s gained special control of the phone. Please check it.</string>
+    <string name="m_settings">A protected settings screen was opened and blocked.</string>
+    <string name="m_vpn_off">Ad blocking was turned off.</string>
+    <string name="m_guard_off">Ad covers and locks were turned off in Accessibility settings.</string>
+    <string name="g_settings">This setting is protected</string>
+    <string name="g_settings_body">Nothing was changed. Call family if you need this.</string>
+    <string name="g_home_changed">Your home screen was changed</string>
+    <string name="g_home_changed_body">%1$s took over. Press the button, then choose your usual home screen.</string>
+    <string name="home_fix">Bring back my home screen</string>
+    <string name="home_pick">Choose the home screen</string>
+    <string name="h_settings">Protect settings</string>
+    <string name="set_on">Risky settings screens are blocked.</string>
+    <string name="set_off">Settings protection is off.</string>
+    <string name="set_open">Settings can be changed for a few minutes.</string>
+    <string name="set_allow">Allow settings changes for 15 minutes</string>
+    <string name="set_turn_off">Turn off settings protection</string>
+    <string name="set_turn_on">Turn on settings protection</string>
+    <string name="undo_on">Can undo risky changes made by apps.</string>
+    <string name="undo_off">Can only warn about risky changes. To undo them, see the README.</string>
+    <string name="m_guard_dead">Ad covers and locks stopped working. Turn QuietPhone off and on in Accessibility settings.</string>
 </resources>

@@ -148,4 +148,27 @@
     <string name="guard_name">QuietPhone 광고 가리기</string>
     <string name="sent">보냄</string>
     <string name="not_sent">보내지 못함</string>
+    <string name="r_launcher">홈 화면을 바꾸는 앱임</string>
+    <string name="m_home">홈 화면이 바뀌었어요: %1$s</string>
+    <string name="m_undone">%1$s 앱이 휴대폰 설정을 바꾸려 해서 되돌렸어요.</string>
+    <string name="m_power">%1$s 앱이 휴대폰 특별 권한을 얻었어요. 확인해 주세요.</string>
+    <string name="m_settings">보호된 설정 화면이 열려서 막았어요.</string>
+    <string name="m_vpn_off">광고 차단이 꺼졌어요.</string>
+    <string name="m_guard_off">접근성 설정에서 광고 가리기와 잠금이 꺼졌어요.</string>
+    <string name="g_settings">보호된 설정이에요</string>
+    <string name="g_settings_body">아무것도 바뀌지 않았어요. 필요하면 가족에게 전화하세요.</string>
+    <string name="g_home_changed">홈 화면이 바뀌었어요</string>
+    <string name="g_home_changed_body">%1$s 앱이 홈 화면을 바꿨어요. 버튼을 누르고 원래 쓰던 홈 화면을 고르세요.</string>
+    <string name="home_fix">원래 홈 화면으로 되돌리기</string>
+    <string name="home_pick">홈 화면 고르기</string>
+    <string name="h_settings">설정 보호</string>
+    <string name="set_on">위험한 설정 화면을 막고 있어요.</string>
+    <string name="set_off">설정 보호가 꺼져 있어요.</string>
+    <string name="set_open">잠시 설정을 바꿀 수 있어요.</string>
+    <string name="set_allow">15분 동안 설정 변경 허용</string>
+    <string name="set_turn_off">설정 보호 끄기</string>
+    <string name="set_turn_on">설정 보호 켜기</string>
+    <string name="undo_on">앱이 바꾼 위험한 설정을 되돌릴 수 있어요.</string>
+    <string name="undo_off">위험한 설정 변경을 알리기만 해요. 되돌리려면 README를 보세요.</string>
+    <string name="m_guard_dead">광고 가리기와 잠금이 멈췄어요. 접근성 설정에서 QuietPhone을 껐다가 켜 주세요.</string>
 </resources>

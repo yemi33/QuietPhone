@@ -37,6 +37,9 @@ class AdBlockService : VpnService() {
         channels(this)
         ContextCompat.registerReceiver(this, installs, Phone.installFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
         upkeep.scheduleWithFixedDelay({
+            runCatching { Phone.catchUp(this) }
+            // Switched on in settings but not connected, which can happen after an app update.
+            if (Phone.guardOn(this) && !Live.guard.value) runCatching { Alerts.send(this, Alerts.Kind.PROTECTION, "guard", this.tr(R.string.m_guard_dead)) }
             runCatching {
                 if (System.currentTimeMillis() - store.listUpdated > 3 * 86_400_000L) {
                     ListUpdater.update(store); list = store.loadBlockList()
@@ -132,10 +135,10 @@ class AdBlockService : VpnService() {
 
     private fun closeTun() { runCatching { tun?.close() }; tun = null; Live.running.value = false }
     private fun shutDown() { closeTun(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
-    override fun onRevoke() { notifyOff(this); shutDown() }
+    override fun onRevoke() { notifyOff(this); upkeep.execute { runCatching { Alerts.send(this, Alerts.Kind.PROTECTION, "vpn", this.tr(R.string.m_vpn_off)) } }; shutDown() }
     override fun onDestroy() {
         runCatching { unregisterReceiver(installs) }
-        closeTun(); workers.shutdownNow(); upkeep.shutdownNow()
+        closeTun(); workers.shutdownNow(); upkeep.shutdown()
         super.onDestroy()
     }
 

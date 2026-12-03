@@ -43,6 +43,14 @@ object Phone {
 
     fun uninstall(pkg: String) = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    /** The current home screen as (package, screen name), or null if none is chosen. */
+    fun home(c: Context): Pair<String, String>? = c.packageManager
+        .resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+        ?.activityInfo?.takeIf { it.packageName != "android" && !it.name.contains("Resolver") }?.let { it.packageName to it.name }
+    fun launchers(c: Context): Set<String> = c.packageManager
+        .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL)
+        .map { it.activityInfo.packageName }.toSet()
+
     fun label(c: Context, pkg: String): String = runCatching {
         c.packageManager.getApplicationInfo(pkg, 0).loadLabel(c.packageManager).toString()
     }.getOrDefault(pkg)
@@ -62,10 +70,19 @@ object Phone {
             if (risky) c.tr(R.string.m_signs, app.verdict.reasons.joinToString { c.tr(it) }) else c.tr(R.string.m_no_signs))
     }
 
+    /** Reports apps that were installed while QuietPhone was not running. */
+    @Synchronized fun catchUp(c: Context) {
+        val p = c.getSharedPreferences("watch", Context.MODE_PRIVATE)
+        val now = c.packageManager.getInstalledPackages(0).filterNot { skip(c, it) }.map { it.packageName }.toSet()
+        val known = p.getStringSet("apps", null)
+        p.edit().putStringSet("apps", now).apply()
+        if (known != null) (now - known).forEach { installed(c, it) }
+    }
+
     fun installReceiver(bg: java.util.concurrent.Executor) = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             if (i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
-            i.data?.schemeSpecificPart?.let { pkg -> bg.execute { runCatching { installed(c.applicationContext, pkg) } } }
+            i.data?.schemeSpecificPart?.let { pkg -> bg.execute { runCatching { installed(c.applicationContext, pkg) }.onFailure { android.util.Log.w("QuietPhone", "Install alert failed", it) } } }
         }
     }
     val installFilter get() = android.content.IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }
@@ -100,11 +117,10 @@ object Phone {
             .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
             .any { it.resolveInfo?.serviceInfo?.packageName == pkg }
         val admin = c.getSystemService(DevicePolicyManager::class.java).activeAdmins.orEmpty().any { it.packageName == pkg }
-        val home = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
         return PhoneApp(pkg, name, Risk.judge(AppFacts(
             pkg, name, installer in STORES, pm.getLaunchIntentForPackage(pkg) != null,
             "android.permission.SYSTEM_ALERT_WINDOW" in asks, access, admin,
-            home?.activityInfo?.packageName == pkg,
+            home(c)?.first == pkg, pkg in launchers(c),
             "android.permission.REQUEST_INSTALL_PACKAGES" in asks,
             "android.permission.USE_FULL_SCREEN_INTENT" in asks,
             ((System.currentTimeMillis() - i.firstInstallTime) / 86_400_000L).toInt(),

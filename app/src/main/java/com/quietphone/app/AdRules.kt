@@ -14,6 +14,13 @@ object AdRules {
         "com.aptoide.partners", "cm.aptoide.pt", "com.uptodown", "com.apkpure.aegon")
 
     fun isAdScreen(cls: String) = AD_SCREENS.any { cls.startsWith(it) }
+    private val POWER = listOf("AccessibilitySettings", "AccessibilityDetails", "DeviceAdminAdd", "DeviceAdminSettings", "OverlaySettings", "ManageExternalSources",
+        "NotificationAccess", "WriteSettings", "ManageWriteSettings", "VpnSettings", "InputMethodAndSubtype", "AvailableVirtualKeyboard", "PrivateDns")
+    /** Screens where an app can be given power over the phone. The rest of Settings stays open. */
+    fun isPowerScreen(pkg: String, cls: String) = pkg == "com.android.vpndialogs" ||
+        pkg.endsWith(".permissioncontroller") && cls.contains("RequestRole") ||
+        (pkg.endsWith(".settings") || pkg == "com.android.settings") && POWER.any { cls.substringAfterLast('.').contains(it) }
+
     private val BILLING = listOf("com.android.billingclient.", "com.google.android.gms.wallet", "com.google.android.finsky.billing", "com.google.android.finsky.purchase")
     private val PAY_APPS = setOf("com.paypal.android.p2pmobile", "com.venmo", "viva.republica.toss", "com.kakaopay.app", "com.naverfin.payapp", "com.samsung.android.spay", "com.nhnent.payapp", "com.squareup.cash", "com.zellepay.zelle",
         "com.westernunion.android.mtapp", "com.moneygram.mgo", "com.google.android.apps.walletnfcrel", "com.google.android.apps.nbu.paisa.user", "com.phonepe.app", "net.one97.paytm")

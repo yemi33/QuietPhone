@@ -14,7 +14,7 @@ class CoreTest {
         b.putShort(40000.toShort()).putShort(53).putShort((8 + dns.size).toShort()).putShort(0).put(dns)
         return b.array()
     }
-    private fun facts() = AppFacts("a.b", "Chess", true, true, false, false, false, false, false, false, 100)
+    private fun facts() = AppFacts("a.b", "Chess", true, true, false, false, false, false, false, false, false, 100)
 
     @Test fun parsesQuery() {
         val p = query("Ads.Example.com")
@@ -96,5 +96,23 @@ class CoreTest {
         assertEquals(k.replace(" ", ""), p.joinToString("").replace(" ", ""))
         assertEquals(1, Alerts.split("Short").size)
         assertEquals("가".repeat(200), Alerts.split("가".repeat(200)).joinToString(""))
+    }
+
+    @Test fun launchers() {
+        assertEquals(Level.CHECK, Risk.judge(facts().copy(isLauncher = true)).level)
+        assertEquals(Level.CHECK, Risk.judge(facts().copy(isLauncher = true, isHomeScreen = true)).level)
+        assertEquals(Level.BAD, Risk.judge(facts().copy(isLauncher = true, fromStore = false)).level)
+    }
+    @Test fun powerScreens() {
+        assertTrue(AdRules.isPowerScreen("com.android.settings", "com.android.settings.Settings\$AccessibilitySettingsActivity"))
+        assertTrue(AdRules.isPowerScreen("com.android.vpndialogs", "com.android.vpndialogs.ConfirmDialog"))
+        assertFalse(AdRules.isPowerScreen("com.android.settings", "com.android.settings.Settings"))
+        assertFalse(AdRules.isPowerScreen("com.android.settings", "com.android.settings.Settings\$WifiSettingsActivity"))
+        assertFalse(AdRules.isPowerScreen("com.evil", "com.evil.AccessibilitySettings"))
+    }
+    @Test fun unwantedChanges() {
+        val now = listOf("sys.talkback/S", "old.ok/S", "old.bad/S", "new.app/S")
+        assertEquals(listOf("old.bad/S", "new.app/S"),
+            Watch.unwanted(now, setOf("sys.talkback/S", "old.ok/S", "old.bad/S"), { !it.startsWith("sys") }, { it == "old.bad" }))
     }
 }

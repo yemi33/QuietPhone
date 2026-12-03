@@ -6,6 +6,7 @@ android {
     flavorDimensions += "kind"
     productFlavors {
         create("news") { dimension = "kind"; manifestPlaceholders["label"] = "Daily Reader" }
+        create("launcher") { dimension = "kind"; applicationId = "com.fake.home"; manifestPlaceholders["label"] = "Pretty Home" }
         create("cleaner") { dimension = "kind"; applicationId = "com.fake.cleaner"; manifestPlaceholders["label"] = "Super Cleaner" }
     }
 }

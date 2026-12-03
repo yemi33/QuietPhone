@@ -17,7 +17,7 @@ import java.util.Date
 
 /** Texts the caretaker. Repeats are limited so one bad day doesn't send a hundred texts. */
 object Alerts {
-    enum class Kind(val quietMinutes: Int) { INSTALL(10), INSTALL_TRY(30), AD(120), UNSAFE_APP(120), PAYMENT(10), TEST(0) }
+    enum class Kind(val quietMinutes: Int) { INSTALL(10), INSTALL_TRY(30), AD(120), UNSAFE_APP(120), PAYMENT(10), HOME(10), SETTINGS(10), PROTECTION(30), TEST(0) }
     const val MAX_PER_DAY = 20
 
     private fun prefs(c: Context) = c.getSharedPreferences("alerts", Context.MODE_PRIVATE)
