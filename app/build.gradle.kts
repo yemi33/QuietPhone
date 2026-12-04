@@ -9,8 +9,23 @@ android {
         applicationId = "com.quietphone.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+    // The release key and its password come from scripts/release.sh, never from a file in the project.
+    val keystore = System.getenv("QP_KEYSTORE")
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("QP_KEY_PASSWORD")
+            keyAlias = "quietphone"
+            keyPassword = System.getenv("QP_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

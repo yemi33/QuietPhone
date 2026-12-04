@@ -33,6 +33,18 @@ After installing an update, turn QuietPhone off and on in Accessibility. Android
 
 For Korean, set the phone to Korean, or on Android 13+ change only this app: Settings > Apps > QuietPhone > Language.
 
+## Release build (for sharing, such as with Firebase App Distribution)
+
+```bash
+./scripts/release.sh
+```
+
+- **First run:** creates your release key in `~/QuietPhone-signing/` and asks you to choose its password.
+- **Every run:** asks for that password and makes `QuietPhone-release.apk`.
+- **Back up the key file and save the password.** Every update must be signed with the same key. Without it, he has to uninstall the app, which erases its settings.
+- **Never commit the key.** `.gitignore` excludes `.jks` files.
+- **Switching from a test build:** if he has the test build (`QuietPhone.apk`), uninstall it first. Android won't replace an app signed with a different key.
+
 ## What it can't do
 
 - Ads inside YouTube, Facebook and games may not be recognized. Covers rely on labels, names and known ad screens.
