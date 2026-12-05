@@ -54,8 +54,20 @@ object Phone {
         .map { it.activityInfo.packageName }.toSet()
 
     fun label(c: Context, pkg: String): String = runCatching {
-        c.packageManager.getApplicationInfo(pkg, 0).loadLabel(c.packageManager).toString()
+        clean(c.packageManager.getApplicationInfo(pkg, 0).loadLabel(c.packageManager).toString())
     }.getOrDefault(pkg)
+
+    private val HIDDEN = Regex("[\\p{Cc}\\p{Cf}\\u2028\\u2029]+")
+    /**
+     * App names are chosen by whoever made the app, and they go into texts and screens.
+     * Drops line breaks and invisible direction marks, and keeps names short so one alert stays one text.
+     */
+    fun clean(name: String, max: Int = 40): String {
+        val s = name.replace(HIDDEN, " ").replace(Regex("\\s+"), " ").trim()
+        if (s.length <= max) return s
+        val cut = if (s[max - 2].isHighSurrogate()) max - 2 else max - 1
+        return s.take(cut).trimEnd() + "…"
+    }
 
     /** Runs when any app is installed: warns on this phone and texts the caretaker. */
     fun installed(c: Context, pkg: String) {
@@ -72,19 +84,33 @@ object Phone {
             if (risky) c.tr(R.string.m_signs, app.verdict.reasons.joinToString { c.tr(it) }) else c.tr(R.string.m_no_signs))
     }
 
-    /** Reports apps that were installed while QuietPhone was not running. */
+    /**
+     * Reports an app the install listener just heard about, even one removed and installed again,
+     * and remembers it so the hourly check does not report it a second time.
+     */
+    @Synchronized fun justInstalled(c: Context, pkg: String) {
+        val p = c.getSharedPreferences("watch", Context.MODE_PRIVATE)
+        p.getStringSet("apps", null)?.let { p.edit().putStringSet("apps", it + pkg).commit() }
+        installed(c, pkg)
+    }
+
+    /** Reports each app installed since the last look, once: the hourly check, for installs the listener missed. */
     @Synchronized fun catchUp(c: Context) {
         val p = c.getSharedPreferences("watch", Context.MODE_PRIVATE)
         val now = c.packageManager.getInstalledPackages(0).filterNot { skip(c, it) }.map { it.packageName }.toSet()
         val known = p.getStringSet("apps", null)
-        p.edit().putStringSet("apps", now).apply()
-        if (known != null) (now - known).forEach { installed(c, it) }
+        p.edit().putStringSet("apps", now).commit()
+        newApps(now, known).forEach { installed(c, it) }
     }
+
+    /** Pure rule. The very first look only learns what is there. */
+    fun newApps(now: Set<String>, known: Set<String>?): Set<String> = if (known == null) emptySet() else now - known
 
     fun installReceiver(bg: java.util.concurrent.Executor) = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             if (i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
-            i.data?.schemeSpecificPart?.let { pkg -> bg.execute { runCatching { installed(c.applicationContext, pkg) }.onFailure { android.util.Log.w("QuietPhone", "Install alert failed", it) } } }
+            val app = c.applicationContext
+            i.data?.schemeSpecificPart?.let { pkg -> bg.execute { runCatching { justInstalled(app, pkg) }.onFailure { android.util.Log.w("QuietPhone", "Install alert failed", it) } } }
         }
     }
     val installFilter get() = android.content.IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply { addDataScheme("package") }
@@ -109,7 +135,7 @@ object Phone {
         val pm = c.packageManager
         val pkg = i.packageName
         val asks = i.requestedPermissions?.toSet().orEmpty()
-        val name = i.applicationInfo?.loadLabel(pm)?.toString() ?: pkg
+        val name = i.applicationInfo?.loadLabel(pm)?.toString()?.let { clean(it) }?.ifEmpty { pkg } ?: pkg
         if (pkg in store.trusted) return PhoneApp(pkg, name, Verdict(Level.OK, listOf(R.string.r_trusted)))
         @Suppress("DEPRECATION")
         val installer = runCatching {

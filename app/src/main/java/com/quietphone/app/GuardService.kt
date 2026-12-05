@@ -47,7 +47,7 @@ class GuardService : AccessibilityService() {
     private var cls = ""
     private var title: String? = null
     @Volatile private var lastScan = 0L
-    private val verdicts = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Level?>>() // null level: came with the phone
+    private val verdicts = Ratings()
     private var lastTapAt = 0L
     private var lastTapIn = ""
     private var lastWatch = 0L
@@ -184,14 +184,11 @@ class GuardService : AccessibilityService() {
     }
 
     /** The app's rating if already known. Otherwise null, and [later] gets it. */
-    private fun level(p: String, later: (Level?) -> Unit = {}): Level? {
-        verdicts[p]?.let { if (SystemClock.uptimeMillis() - it.first < 60_000) return it.second }
-        verdicts[p] = SystemClock.uptimeMillis() to verdicts[p]?.second
+    private fun level(p: String, later: (Level?) -> Unit = {}): Level? = verdicts.get(p, SystemClock.uptimeMillis()) {
         bg.execute {
             val l = Phone.app(this, p, store)?.verdict?.level
-            main.post { verdicts[p] = SystemClock.uptimeMillis() to l; later(l) }
+            main.post { verdicts.put(p, SystemClock.uptimeMillis(), l); later(l) }
         }
-        return null
     }
 
     private fun blockApp(p: String) {

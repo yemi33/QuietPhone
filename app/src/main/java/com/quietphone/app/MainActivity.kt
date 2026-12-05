@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -98,6 +99,13 @@ private fun App(store: Store) {
     var screen by remember { mutableStateOf(Screen.HOME) }
     if (setup) { SetUp(store) { setup = false }; return }
     BackHandler(screen != Screen.HOME) { screen = Screen.HOME }
+    // Family settings close when the app is left, so whoever opens it next needs the PIN again.
+    // Only a settings page opened from family settings may come back without it, within 5 minutes.
+    LifecycleStartEffect(Unit) {
+        if (screen == Screen.FAMILY && !FamilyTrip.on()) screen = Screen.HOME
+        FamilyTrip.until = 0
+        onStopOrDispose { if (screen == Screen.FAMILY && !FamilyTrip.on()) screen = Screen.HOME }
+    }
     val home = { screen = Screen.HOME }
     when (screen) {
         Screen.HOME -> Home(store) { screen = it }
@@ -249,8 +257,18 @@ private fun Field(label: String, value: String, type: KeyboardType, onChange: (S
 private fun Chip(text: String, tone: Tone) =
     Text(text, Modifier.clip(CircleShape).background(tone.soft).padding(horizontal = 12.dp, vertical = 5.dp), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = tone.ink)
 
-/** Family came in with the PIN, so let them change settings for a few minutes. */
-private fun android.content.Context.goFamily(s: Store, i: Intent) { s.settingsOpenUntil = System.currentTimeMillis() + 300_000; go(i) }
+/** Family came in with the PIN, so let them change settings for a few minutes, and come back here without it. */
+private fun android.content.Context.goFamily(s: Store, i: Intent) {
+    s.settingsOpenUntil = System.currentTimeMillis() + 300_000
+    FamilyTrip.until = s.settingsOpenUntil
+    go(i)
+}
+
+/** A settings page that family opened from family settings. */
+internal object FamilyTrip {
+    @Volatile var until = 0L
+    fun on() = System.currentTimeMillis() < until
+}
 
 /** Opens a settings page, which some phones leave out. */
 private fun android.content.Context.go(i: Intent) {
@@ -294,11 +312,15 @@ private fun Home(store: Store, go: (Screen) -> Unit) {
     LaunchedEffect(paused) {
         if (paused) { kotlinx.coroutines.delay((store.pausedUntil - System.currentTimeMillis()).coerceAtLeast(0)); paused = false }
     }
-    val vpn = rememberLauncherForActivityResult(StartActivityForResult()) { if (it.resultCode == Activity.RESULT_OK) AdBlockService.start(c) }
+    // Android's VPN question gets past settings protection only while it is being asked.
+    val vpn = rememberLauncherForActivityResult(StartActivityForResult()) {
+        Phone.askingVpnUntil = 0
+        if (it.resultCode == Activity.RESULT_OK) AdBlockService.start(c)
+    }
     val startVpn = {
-        Phone.askingVpnUntil = System.currentTimeMillis() + 60_000
         val ask = VpnService.prepare(c)
-        if (ask == null) AdBlockService.start(c) else vpn.launch(ask)
+        if (ask == null) AdBlockService.start(c)
+        else { Phone.askingVpnUntil = System.currentTimeMillis() + 60_000; vpn.launch(ask) }
     }
     val notify = rememberLauncherForActivityResult(RequestPermission()) { startVpn() }
     val turnOn: () -> Unit = {

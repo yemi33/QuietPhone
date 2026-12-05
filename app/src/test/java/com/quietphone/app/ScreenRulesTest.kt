@@ -153,4 +153,24 @@ class ScreenRulesTest {
         assertEquals(listOf(100_000L, 200_000L, 300_000L), kept) // the smaller ads, not the huge one
         assertEquals(emptyList<Long>(), ScreenRules.underCap(listOf(area), area) { it })
     }
+
+    // ---------- app ratings ----------
+
+    @Test fun anOldRatingIsStillUsedWhileItIsRefreshed() {
+        val r = Ratings(maxAge = 60_000)
+        var fetches = 0
+        assertNull(r.get("com.bad", 0) { fetches++ })            // not known yet: fetch
+        assertNull(r.get("com.bad", 100) { fetches++ })          // fetch already under way
+        assertEquals(1, fetches)
+        r.put("com.bad", 200, Level.BAD)
+        assertEquals(Level.BAD, r.get("com.bad", 30_000) { fetches++ })
+        assertEquals(1, fetches)
+        // A minute later it is refreshed, but the cover keeps using BAD meanwhile instead of dropping out.
+        assertEquals(Level.BAD, r.get("com.bad", 61_000) { fetches++ })
+        assertEquals(2, fetches)
+        assertEquals(Level.BAD, r.get("com.bad", 61_500) { fetches++ })
+        assertEquals(2, fetches)
+        r.put("com.bad", 62_000, Level.OK)
+        assertEquals(Level.OK, r.get("com.bad", 62_100) { fetches++ })
+    }
 }

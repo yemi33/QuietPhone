@@ -56,3 +56,22 @@ object ScreenRules {
         return boxes.sortedBy(area).filter { val a = area(it); if (a <= left) { left -= a; true } else false }
     }
 }
+
+/**
+ * App ratings, kept for a minute. A null rating means the app came with the phone.
+ * An old rating is still used while a fresh one is fetched, so a cover over a bad app never drops out.
+ */
+class Ratings(private val maxAge: Long = 60_000) {
+    private val map = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Level?>>()
+
+    /** The latest known rating, or null if none yet. Calls [fetch] when it is missing or old, at most once per [maxAge]. */
+    fun get(pkg: String, now: Long, fetch: () -> Unit): Level? {
+        val known = map[pkg]
+        if (known != null && now - known.first < maxAge) return known.second
+        map[pkg] = now to known?.second
+        fetch()
+        return known?.second
+    }
+
+    fun put(pkg: String, now: Long, level: Level?) { map[pkg] = now to level }
+}

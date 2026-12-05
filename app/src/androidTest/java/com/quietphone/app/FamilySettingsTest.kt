@@ -4,13 +4,17 @@ import android.app.Activity
 import android.app.Instrumentation.ActivityResult
 import android.content.Context
 import android.provider.Settings
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.intent.Intents
 import androidx.test.espresso.intent.Intents.intended
 import androidx.test.espresso.intent.Intents.intending
+import androidx.lifecycle.Lifecycle
+import androidx.test.espresso.intent.matcher.ComponentNameMatchers.hasPackageName
 import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
+import androidx.test.espresso.intent.matcher.IntentMatchers.hasComponent
 import androidx.test.espresso.intent.matcher.IntentMatchers.isInternal
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -41,7 +45,7 @@ class FamilySettingsTest {
         ctx.getSharedPreferences("quiet", Context.MODE_PRIVATE).edit().clear().commit()
         ctx.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().clear().commit()
         Live.running.value = false; Live.recentBlocked.value = emptyList()
-        Phone.askingVpnUntil = 0; Phone.removingUntil = 0
+        Phone.askingVpnUntil = 0; Phone.removingUntil = 0; FamilyTrip.until = 0
         Intents.init()
         // Every screen outside the app (Settings, dialler, Android's own dialogs) answers "cancelled" without opening.
         intending(not(isInternal())).respondWith(ActivityResult(Activity.RESULT_CANCELED, null))
@@ -112,11 +116,16 @@ class FamilySettingsTest {
         store.pin = Pin.create("2468")
         launch()
         tap(s(R.string.family_settings))
-        repeat(5) {
+        repeat(5) { n ->
             field(s(R.string.pin)).performTextInput("0000")
             tap(s(R.string.open))
-            ui.waitUntil(5000) { ui.onAllNodes(hasText(s(R.string.wrong_pin)) or hasText(s(R.string.too_many))).fetchSemanticsNodes().isNotEmpty() }
+            // Wait for this try to be checked: a tap while one is being checked does not count.
+            ui.waitUntil(5000) { store.fails == n + 1 || store.lockedUntil > 0 }
+            // The field empties once the check is over.
+            ui.waitUntil(5000) { field(s(R.string.pin)).fetchSemanticsNode().config
+                .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text.isNullOrEmpty() }
         }
+        ui.waitUntil(5000) { ui.onAllNodesWithText(s(R.string.too_many)).fetchSemanticsNodes().isNotEmpty() }
         see(s(R.string.too_many))
         assertTrue(store.lockedUntil > now + 240_000)
         field(s(R.string.pin)).performTextInput("2468")
@@ -220,10 +229,49 @@ class FamilySettingsTest {
 
     @Test fun turnOnAsksForTheVpnWithoutOpeningSettings() {
         store.pin = Pin.create("2468")
+        val asks = android.net.VpnService.prepare(ctx) != null
         launch()
         tap(s(R.string.turn_on))
-        ui.waitUntil(5000) { Phone.askingVpnUntil > now }
+        ui.waitForIdle()
+        if (asks) intended(hasComponent(hasPackageName("com.android.vpndialogs")))
+        // The pass for Android's VPN question ends once it is answered (here: cancelled).
+        assertEquals(0L, Phone.askingVpnUntil)
         assertEquals(0L, store.settingsOpenUntil)
         assertTrue(store.settingsLocked())
+    }
+
+    // ---------- leaving the app ----------
+
+    /** Presses Home like a person would, then opens the app again. */
+    private fun leaveAndComeBack() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        ins.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        waitFor(Lifecycle.State.CREATED)
+        ctx.startActivity(android.content.Intent(ctx, MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        waitFor(Lifecycle.State.RESUMED)
+        ui.waitForIdle()
+    }
+
+    private fun waitFor(state: Lifecycle.State) {
+        val end = System.currentTimeMillis() + 10_000
+        while (scenario!!.state != state) { check(System.currentTimeMillis() < end) { "Never reached $state" }; Thread.sleep(100) }
+    }
+
+    @Test fun familySettingsCloseWhenTheAppIsLeft() {
+        openFamily()
+        leaveAndComeBack()
+        assertTrue(ui.onAllNodesWithText(s(R.string.h_covers)).fetchSemanticsNodes().isEmpty())
+        see(s(R.string.family_settings)) // the home screen's PIN button
+    }
+
+    @Test fun aSettingsPageOpenedFromFamilySettingsComesBackOnceWithoutThePin() {
+        openFamily()
+        tap(s(R.string.access))
+        leaveAndComeBack()
+        see(s(R.string.h_covers))
+        // The next time the app is left, the PIN is needed again.
+        leaveAndComeBack()
+        assertTrue(ui.onAllNodesWithText(s(R.string.h_covers)).fetchSemanticsNodes().isEmpty())
     }
 }
