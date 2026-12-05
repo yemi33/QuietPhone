@@ -157,3 +157,7 @@ scripts/   release.sh (signed build), e2e.sh (end-to-end checks)
 
 - **Remote uninstall:** family replies to an alert text with a one-time code and the app's number, and the phone removes that app. It needs the strong lock to remove apps without a tap, must verify the code (texts can be faked), and should only remove apps QuietPhone flagged.
 - Trust any app, not only flagged ones.
+
+## License
+
+[MIT](LICENSE)
