@@ -1,96 +1,159 @@
-# QuietPhone
+<h1 align="center">QuietPhone</h1>
 
-An Android app (Kotlin, Android 8 or newer) that protects an older person from ads, spam apps and accidental payments. English and Korean.
+<p align="center">
+  <b>A calmer, safer smartphone for elderly people, especially those who tap every ad.</b><br>
+  Blocks ads, covers the ones that get through, stops junk apps from installing,<br>
+  and texts family when something needs a look. English and 한국어.
+</p>
 
-## Set up Grandpa's phone (about 15 minutes)
+<p align="center">
+  <img src="docs/home-en.png" width="270" alt="QuietPhone home screen in English: You're protected">
+  &nbsp;&nbsp;
+  <img src="docs/home-ko.png" width="270" alt="QuietPhone home screen in Korean: 안전하게 보호하고 있어요">
+</p>
 
-Explain the app to him first. It can see his screen, and it texts you about new apps, ads and payment screens.
+---
 
-1. On his phone, open Settings > About phone > Software information. Tap Build number 7 times.
-2. In Developer options, turn on USB debugging. Connect the phone to your computer and accept the prompt.
-3. Install the app from this folder. `QuietPhone.apk` is not stored on GitHub, so after cloning, build it first with `./gradlew :app:assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk QuietPhone.apk`:
+## Why
+
+QuietPhone is mostly for **elderly people with smartphones**, and for the family members who look after their phones from afar.
+
+Many older people are new to smartphones and tap whatever appears on the screen. A "Your phone is infected!" banner becomes a "cleaner" app, which shows more ads, which leads to more apps. Ad blockers alone don't fix this: ads still slip through, and the person can still tap "Install".
+
+QuietPhone is built around one idea: **if they're going to tap it anyway, make sure the tap lands on nothing.**
+
+## What it does
+
+| | |
+|---|---|
+| 🛡️ **Blocks ads** | Known ad and tracker domains get "no such site" through a DNS-only VPN that never leaves the phone. Web pages, calls and messages don't pass through it. |
+| 🧱 **Covers ads that get through** | Full-screen ads get a calm cover with one big "Close the ad" button. Banners and "Sponsored" cards inside apps get a solid patch, so a tap does nothing while the rest of the page keeps working. |
+| 🔍 **Finds junk apps** | Scores every installed app on clues like "not from a store", "no icon", "draws over other apps", "took over the home screen", "cleaner/booster/battery" names. Guided cleanup removes the bad ones one by one. |
+| 🚫 **Pushes back pop-up apps** | A suspicious app that puts itself on screen gets covered. An app they opened themselves keeps working, with only its ads covered. |
+| 🔒 **Locks installs** | Play Store and installer screens are blocked unless family opens a 15-minute window. Uninstalling is never blocked. |
+| ⚙️ **Guards settings** | Screens junk apps use to gain power (Accessibility, device admin, "display over other apps", unknown sources, VPN, keyboards and more) are covered. New accessibility services, notification readers and keyboards from added apps are switched back off. |
+| 🏠 **Notices home screen takeovers** | If an app makes itself the launcher, they're offered their old home screen back. |
+| 💬 **Texts family** | A new app, a blocked install, a full-screen ad, a payment screen, protection turned off: family gets a short text. Repeats are limited, with at most 20 texts a day. |
+| 👨‍👩‍👧 **Family settings behind a PIN** | Switches, 15-minute unlocks, trusted apps, allowed sites and a pause button. They close whenever the app is left. |
+
+## How it works
+
+```
+                ┌──────────────────────── the phone ─────────────────────────┐
+ ad domain ───▶ │ AdBlockService (VpnService)  DNS only → "no such domain"   │
+                │                                                            │
+ new screen ──▶ │ GuardService (AccessibilityService)                        │
+                │   ScreenRules.decide → block settings / block install /    │
+                │                        close ad / keep / check the app     │
+                │   scan() → small covers over ad views, floating windows    │
+                │   Watch  → undo new accessibility services, keyboards …    │
+                │                                                            │
+ new app ─────▶ │ Risk.judge → OK / CHECK / BAD                              │
+                │                                                            │
+                │ Alerts → SMS to family (rate-limited, retried, logged)     │
+                └────────────────────────────────────────────────────────────┘
+```
+
+- **Covers** are `TYPE_ACCESSIBILITY_OVERLAY` windows placed over the exact bounds of ad views. They're found by view id (`adContainer`, `nativeAdView` …), by labels ("Ad", "Sponsored", "광고") and by known ad SDK screens (AdMob, AppLovin, Unity, Meta, Pangle, Mintegral). They appear about 80 to 150 ms after the screen changes.
+- **Decisions are pure functions** (`ScreenRules`, `Risk`, `AdRules`, `Watch.unwanted`, `Alerts.shouldSend`), so almost all behaviour is unit-tested without a phone.
+- **The ad list** is [StevenBlack/hosts](https://github.com/StevenBlack/hosts), refreshed every 3 days. Allowed lookups go to Cloudflare's malware-blocking 1.1.1.2, then the network's own DNS.
+
+## Privacy
+
+- Nothing on the screen is saved or sent anywhere. Field *names* are read to spot card forms; what is typed is never read.
+- No accounts, no analytics, no server. The only things that leave the phone are DNS lookups and texts to the one number family enters.
+- The person can always see that family was told: every text also shows as a notification on their own phone.
+
+## Set it up on their phone (about 15 minutes)
+
+> Explain the app to them first. It can see their screen, and it texts you about new apps, ads and payment screens.
+
+1. On their phone, open **Settings › About phone › Software information** and tap **Build number** 7 times.
+2. In **Developer options**, turn on **USB debugging**. Connect the phone to your computer and accept the prompt.
+3. Build and install:
 
    ```bash
-   ~/Library/Android/sdk/platform-tools/adb install -r QuietPhone.apk
+   ./gradlew :app:assembleDebug
+   adb install -r app/build/outputs/apk/debug/app-debug.apk
    ```
 
-4. Open QuietPhone. Choose a PIN and enter your phone number with country code, such as +82 or +1. Don't lose the PIN: the only reset is clearing the app's data.
-5. Tap Turn on. Accept the notification and VPN requests.
-6. Turn on QuietPhone in Settings > Accessibility > Installed apps. If Android says "Restricted setting", open App info for QuietPhone > three dots > Allow restricted settings.
-7. Open Family settings in the app. Go through the checklist, tap Allow texting, then Send a test text. Check that it reaches you.
-8. Tap Check my apps and clean up. Confirm each removal.
-9. Set battery use for QuietPhone to Unrestricted. On Samsung, also add it to Never sleeping apps.
-10. Open his bank app and make a call. If a bank app refuses to run, turn off QuietPhone's Accessibility access while using it.
-11. Let QuietPhone undo risky changes made by other apps (optional):
+4. Open QuietPhone. Choose a PIN and enter your number with country code (+82, +1 …). **Don't lose the PIN:** the only reset is clearing the app's data.
+5. Tap **Turn on** and accept the notification and VPN requests.
+6. Turn on QuietPhone in **Settings › Accessibility › Installed apps**. If Android says "Restricted setting", open **App info › ⋮ › Allow restricted settings** first.
+7. Open **Family settings**, go through the checklist, tap **Allow texting**, then **Send a test text**.
+8. Tap **Check my apps** and clean up.
+9. Set battery use for QuietPhone to **Unrestricted**. On Samsung, also add it to **Never sleeping apps**.
+10. Try their bank app and a phone call. If a bank app refuses to run, turn off QuietPhone's Accessibility access while using it.
+11. *(Optional)* Let QuietPhone undo risky changes made by other apps:
 
     ```bash
-    ~/Library/Android/sdk/platform-tools/adb shell pm grant com.quietphone.app android.permission.WRITE_SECURE_SETTINGS
+    adb shell pm grant com.quietphone.app android.permission.WRITE_SECURE_SETTINGS
     ```
 
 12. Turn USB debugging off.
 
-After installing an update, turn QuietPhone off and on in Accessibility. Android can leave the old copy switched on but not working. Then check that the app's home screen is green.
+After installing an update, turn QuietPhone off and on in Accessibility: Android can leave the old copy switched on but not working. The app's home screen should say **You're protected**.
 
-For Korean, set the phone to Korean, or on Android 13+ change only this app: Settings > Apps > QuietPhone > Language.
+**Korean:** set the phone to Korean, or on Android 13+ change only this app in **Settings › Apps › QuietPhone › Language**.
 
-## Release build (for sharing, such as with Firebase App Distribution)
+### Strong lock (optional, not tested)
+
+Makes Android itself refuse new apps. It needs a phone with no accounts signed in, which usually means a factory reset. **A factory reset erases the phone, so back up first.** Then, before adding accounts:
+
+```bash
+adb shell dpm set-device-owner com.quietphone.app/.AdminReceiver
+```
+
+Then use **Family settings › Strong lock**. To undo it, tap **Give up phone-owner control**.
+
+## Sharing a build (for example, Firebase App Distribution)
 
 ```bash
 ./scripts/release.sh
 ```
 
-- **First run:** creates your release key in `~/QuietPhone-signing/` and asks you to choose its password.
-- **Every run:** asks for that password and makes `QuietPhone-release.apk`.
-- **Back up the key file and save the password.** Every update must be signed with the same key. Without it, he has to uninstall the app, which erases its settings.
-- **Never commit the key.** `.gitignore` excludes `.jks` files.
-- **Switching from a test build:** if he has the test build (`QuietPhone.apk`), uninstall it first. Android won't replace an app signed with a different key.
+- The first run creates your release key in `~/QuietPhone-signing/` and asks you to choose its password. Later runs ask for that password and produce `QuietPhone-release.apk`.
+- **Back up the key and the password.** Every update must be signed with the same key; without it, the app has to be uninstalled, which erases its settings.
+- The key never goes into the repo: `.gitignore` excludes `.jks` files.
+- If the phone has a debug build, uninstall it first. Android won't replace an app signed with a different key.
 
 ## What it can't do
 
-- Ads inside YouTube, Facebook and games may not be recognized. Covers rely on labels, names and known ad screens.
+- Ads inside YouTube, Facebook and games may not be recognised. Covers rely on labels, names and known ad screens.
 - A cover appears a fraction of a second after the ad, so a very fast tap can get through.
-- It may sometimes cover something that is not an ad. Fix: Family settings > Trust an app (only for flagged apps), or turn covers off.
-- Payment alerts cover card forms, Google Play purchases and common pay apps. They alert you but don't stop the payment, except that the install lock also blocks Google Play screens. Other payments can be missed.
-- Texts need a SIM with signal. They may cost money. Limit: 20 a day.
-- It uses the phone's one VPN slot, so it can't run beside another VPN.
-- He can still turn it off: menus inside Settings are often not blocked, and uninstalling is never blocked. You get a text if it is turned off, unless the app is removed or force-stopped.
-- Settings protection only catches known screens, and phone makers name them differently. Test it on his phone.
-- It can undo a new Accessibility service, notification reader or keyboard, if step 11 was done. It can only warn about the home screen and device admin, and can't undo "draw over apps".
-- It can't stop another app from running. It covers that app's pop-ups and helps you remove it.
-- Emergency: if a cover gets in the way, use Family settings > Turn off ad covers, or restart in safe mode.
-
-## Strong lock (optional, not tested)
-
-Makes Android itself refuse new apps. Needs a phone with no accounts signed in, which usually means a factory reset. **A factory reset erases the phone, so back up first.** Then, before adding his accounts:
-
-```bash
-~/Library/Android/sdk/platform-tools/adb shell dpm set-device-owner com.quietphone.app/.AdminReceiver
-```
-
-Then use Family settings > Strong lock. To undo it, tap Give up phone-owner control.
-
-## Stretch goals
-
-- **Remote uninstall.** You reply to an alert text with a secret code and the app's number, and his phone removes that app.
-  - Removing it without him tapping OK needs the Strong lock. Without it, his phone would show the Uninstall question.
-  - It must check the code and the number, since texts can be faked. Each code should work once.
-  - It should only remove apps QuietPhone has flagged, and text back the result.
-- Trust any app, not only flagged ones.
-
-## Developing
-
-- `app/` is QuietPhone. `adtest/` is a fake ad app for testing. Don't install it on his phone.
-- The ad list is [StevenBlack/hosts](https://github.com/StevenBlack/hosts), refreshed every 3 days. Allowed lookups go to Cloudflare's 1.1.1.2, then to the network's own DNS.
-- The APK is signed with this Mac's debug key. Build updates on the same Mac.
+- It may sometimes cover something that isn't an ad. Fix it in **Family settings › Trust an app** (for flagged apps), or turn covers off.
+- Payment alerts cover card forms, Google Play purchases and common pay apps. They tell family but don't stop the payment, apart from the install lock blocking Google Play screens.
+- Texts need a SIM with signal and may cost money.
+- It uses the phone's one VPN slot, so it can't run alongside another VPN.
+- The person can still turn it off: menus inside Settings aren't all blocked, and uninstalling never is. Family gets a text when it's turned off, unless the app is removed or force-stopped.
+- Settings protection only knows common screen names, and phone makers name them differently. Test it on the real phone.
+- It can't stop another app from running. It covers that app's pop-ups and helps remove it.
+- **If a cover gets in the way:** Family settings › turn off ad covers, or restart the phone in safe mode.
 
 ## Testing
 
-Three layers. Run all three before sharing a new build.
+Run all three layers before sharing a new build.
 
-| What | Command | Needs |
+| Layer | Command | Needs |
 |---|---|---|
-| Rules: bad-app scoring, what the guard does on each screen, ad ids and labels, power screens, texts, PIN | `./gradlew :app:testDebugUnitTest` | nothing |
-| Family setup, PIN lock and every family setting | `./gradlew :app:connectedDebugAndroidTest` | an emulator |
-| The real thing against fake spam apps: ad blocking, ad covers, pop-ups, floating ads, install lock, settings protection, home takeover, caretaker texts | `scripts/e2e.sh <emulator-serial>` | an emulator made for testing |
+| **Rules:** bad-app scoring, what the guard does on each screen, ad ids and labels, power screens, texts, PIN | `./gradlew :app:testDebugUnitTest` | nothing |
+| **Family screens:** setup, PIN lock, every family setting | `./gradlew :app:connectedDebugAndroidTest` | an emulator |
+| **End to end:** the real guard against three fake spam apps: ad blocking, covers, pop-ups, floating ads, install lock, settings protection, home takeover, texts | `scripts/e2e.sh <emulator-serial>` | an emulator made for testing |
 
-`scripts/e2e.sh` installs fake apps, changes settings and replaces QuietPhone's PIN, so it only runs on an emulator whose AVD name starts with `QPTest` (or with `--force`). It never runs on a real phone. It was written for a Pixel-style emulator with a Play Store image (API 37, 1080×2400); one check taps the Accessibility row in Settings by position.
+`scripts/e2e.sh` installs fake apps, changes settings and replaces QuietPhone's PIN. It only runs on an emulator whose AVD name starts with `QPTest` (or with `--force`), never on a real phone. It was written for a Pixel-style emulator with a Play Store image (API 37, 1080×2400); one check taps the Accessibility row in Settings by position.
+
+## Project layout
+
+```
+app/       QuietPhone (Kotlin, Jetpack Compose, minSdk 26)
+  ScreenRules.kt   what to do with each new screen        GuardService.kt   covers, settings watch
+  Risk.kt          app scoring                             AdBlockService.kt DNS-only VPN
+  AdRules.kt       ad ids, labels, power screens           Alerts.kt         texts to family
+adtest/    fake spam apps for testing: news, cleaner, launcher. Never install them on a real phone.
+scripts/   release.sh (signed build), e2e.sh (end-to-end checks)
+```
+
+## Ideas for later
+
+- **Remote uninstall:** family replies to an alert text with a one-time code and the app's number, and the phone removes that app. It needs the strong lock to remove apps without a tap, must verify the code (texts can be faked), and should only remove apps QuietPhone flagged.
+- Trust any app, not only flagged ones.
