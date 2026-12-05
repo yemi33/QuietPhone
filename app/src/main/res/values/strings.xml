@@ -48,14 +48,14 @@
     <string name="checklist">Phone checklist</string>
     <string name="done">"Done: "</string>
     <string name="todo">"To do: "</string>
-    <string name="c_usage">usage access (finds pop-up ads)</string>
+    <string name="c_usage">Finds the app behind a pop-up ad</string>
     <string name="usage">Usage access</string>
     <string name="c_vpn">In VPN settings, tap the gear by QuietPhone and turn on Always-on VPN. Leave \"Block connections without VPN\" off.</string>
     <string name="vpn">VPN settings</string>
     <string name="c_dns">Private DNS is not set to a fixed provider</string>
     <string name="c_unknown">Turn off \"Install unknown apps\" for every app, above all the browser and file apps.</string>
     <string name="unknown">Unknown app settings</string>
-    <string name="c_access">ad covers and install lock (Accessibility)</string>
+    <string name="c_access">Ad covers, install lock and settings protection</string>
     <string name="access">Accessibility settings</string>
     <string name="h_texts">Caretaker texts</string>
     <string name="t_number">To do: add a phone number below.</string>
@@ -171,4 +171,17 @@
     <string name="undo_on">Can undo risky changes made by apps.</string>
     <string name="undo_off">Can only warn about risky changes. To undo them, see the README.</string>
     <string name="m_guard_dead">Ad covers and locks stopped working. Turn QuietPhone off and on in Accessibility settings.</string>
+    <string name="hello_morning">Good morning</string>
+    <string name="hello_day">Good afternoon</string>
+    <string name="hello_evening">Good evening</string>
+    <string name="on_title">You\'re protected</string>
+    <string name="popped_sub">Find the app that showed it</string>
+    <string name="check_sub">Look for apps that show ads</string>
+    <string name="call_sub">Talk to your family</string>
+    <string name="family_sub">For family, with the PIN</string>
+    <string name="back">Back</string>
+    <string name="h_protection">Protection</string>
+    <string name="h_more">More</string>
+    <string name="risky_title">Apps to look at: %1$d</string>
+    <string name="risky_body">A warning sign isn\'t proof. If you\'re unsure, call family.</string>
 </resources>

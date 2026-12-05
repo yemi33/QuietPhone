@@ -35,7 +35,7 @@ class GuardService : AccessibilityService() {
     private var screenWindow = -1
     private var screenAt = 0L
     private val bg = Executors.newSingleThreadExecutor()
-    private val covers = mutableListOf<Pair<TextView, Rect>>()
+    private val covers = mutableListOf<Pair<View, Rect>>()
     private val installs by lazy { Phone.installReceiver(bg) }
     private val retryTask: Runnable = object : Runnable {
         override fun run() { bg.execute { runCatching { Alerts.retry(this@GuardService) } }; watch(); keepBlocking(); main.postDelayed(this, 600_000) }
@@ -45,6 +45,7 @@ class GuardService : AccessibilityService() {
     private var shieldFor = ""
     @Volatile private var pkg = ""
     private var cls = ""
+    private var title: String? = null
     @Volatile private var lastScan = 0L
     private val verdicts = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Level?>>() // null level: came with the phone
     private var lastTapAt = 0L
@@ -58,8 +59,13 @@ class GuardService : AccessibilityService() {
         runCatching { Watch.check(this, store) }.onFailure { android.util.Log.w("QuietPhone", "Settings check failed", it) }
             .getOrNull()?.let { app -> main.post { homeTaken(app) } }
     } }
-    private fun watch() { if (!main.hasMessages(WATCH)) main.sendMessageDelayed(android.os.Message.obtain(main, watchTask).apply { what = WATCH }, 400) }
-    private fun homeTaken(app: String) = showShield(INSTALL, tr(R.string.g_home_changed), tr(R.string.g_home_changed_body, Phone.label(this, app)), tr(R.string.home_fix)) {
+    /** Checks settings soon, at most once every 3 seconds. A change inside those 3 seconds is checked when they end, never skipped. */
+    private fun watch() {
+        if (main.hasMessages(WATCH)) return
+        val wait = (3000 - (SystemClock.uptimeMillis() - lastWatch)).coerceIn(400, 3000)
+        main.sendMessageDelayed(android.os.Message.obtain(main, watchTask).apply { what = WATCH }, wait)
+    }
+    private fun homeTaken(app: String) = showShield(HOME, tr(R.string.g_home_changed), tr(R.string.g_home_changed_body, Phone.label(this, app)), tr(R.string.home_fix)) {
         hideShield(); runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
     private var neverTouch = emptySet<String>()
@@ -99,7 +105,7 @@ class GuardService : AccessibilityService() {
         if (p == packageName && e.className?.toString()?.startsWith("com.quietphone") != true) return // our own covers
         if (e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) { lastTapAt = SystemClock.uptimeMillis(); lastTapIn = p; return }
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (SystemClock.uptimeMillis() - lastWatch > 3000) watch()
+            watch()
             val c = e.className?.toString().orEmpty()
             // Keyboards and the notification shade also send this event. They are not a new app screen.
             if (p == "com.android.systemui" || isKeyboard(p)) return
@@ -108,6 +114,8 @@ class GuardService : AccessibilityService() {
             val sameScreen = p == pkg && (c.startsWith("android.") || c.startsWith("androidx."))
             if (!floats) {
                 if (!sameScreen) { pkg = p; cls = c }
+                title = runCatching { windows.firstOrNull { it.id == e.windowId }?.title?.toString() }.getOrNull()
+                    ?: e.text.joinToString(" ").ifBlank { null }
                 screenWindow = e.windowId; screenAt = e.eventTime
                 onScreen()
             }
@@ -124,33 +132,41 @@ class GuardService : AccessibilityService() {
 
     private fun onScreen() {
         val here = "$pkg/$cls"
-        if (shield != null && shieldFor != here && shieldFor != INSTALL) hideShield()
-        if (store.settingsLocked() && AdRules.isPowerScreen(pkg, cls) && System.currentTimeMillis() > Phone.removingUntil) {
-            showShield(INSTALL, tr(R.string.g_settings), tr(R.string.g_settings_body), tr(R.string.ok)) { performGlobalAction(GLOBAL_ACTION_HOME); hideShield() }
-            performGlobalAction(GLOBAL_ACTION_BACK)
-            tell(Alerts.Kind.SETTINGS, "screen", tr(R.string.m_settings))
-            return
-        }
-        if (pkg in neverTouch) { clearCovers(); return }
-        if (store.installsLocked() && (AdRules.isStore(pkg) ||
-                AdRules.isInstaller(pkg) && !AdRules.isUninstall(cls) && System.currentTimeMillis() > Phone.removingUntil)) {
-            tell(Alerts.Kind.INSTALL_TRY, pkg, this.tr(R.string.m_try, Phone.label(this, pkg)))
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            showShield(INSTALL, this.tr(R.string.g_locked), this.tr(R.string.g_locked_body), this.tr(R.string.ok)) { hideShield() }
-            return
+        if (shield != null && shieldFor != here && shieldFor !in STICKY) hideShield()
+        val home = Phone.home(this)
+        val now = SystemClock.uptimeMillis()
+        val invited = ScreenRules.invited(now - lastTapAt, lastTapIn, home?.first, pkg)
+        val act = ScreenRules.decide(ScreenRules.Seen(pkg, cls, title, store.settingsLocked(), System.currentTimeMillis() < Phone.removingUntil,
+            pkg in neverTouch, store.installsLocked(), store.coverAds, pkg in store.trusted, home?.second, invited, welcome == pkg,
+            askingVpn = System.currentTimeMillis() < Phone.askingVpnUntil))
+        android.util.Log.d("QuietPhone", "Screen $here \"${title.orEmpty()}\": $act")
+        when (act) {
+            ScreenRules.Act.BLOCK_SETTINGS -> {
+                showShield(SETTINGS, tr(R.string.g_settings), tr(R.string.g_settings_body), tr(R.string.ok)) { performGlobalAction(GLOBAL_ACTION_HOME); hideShield() }
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                tell(Alerts.Kind.SETTINGS, "screen", tr(R.string.m_settings))
+                return
+            }
+            ScreenRules.Act.SYSTEM -> { clearCovers(); return }
+            ScreenRules.Act.BLOCK_INSTALL -> {
+                tell(Alerts.Kind.INSTALL_TRY, pkg, tr(R.string.m_try, Phone.label(this, pkg)))
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                showShield(INSTALL, tr(R.string.g_locked), tr(R.string.g_locked_body), tr(R.string.ok)) { hideShield() }
+                return
+            }
+            else -> {}
         }
         if (AdRules.isBilling(cls) || AdRules.isPayApp(pkg))
-            tell(Alerts.Kind.PAYMENT, pkg, if (AdRules.isPayApp(pkg)) this.tr(R.string.m_payapp, Phone.label(this, pkg)) else this.tr(R.string.m_buy, Phone.label(this, pkg)))
-        if (!store.coverAds) return
-        if (AdRules.isAdScreen(cls) && Phone.home(this)?.second != cls && pkg !in store.trusted) {
-            tell(Alerts.Kind.AD, pkg, this.tr(R.string.m_ad, Phone.label(this, pkg)))
-            showShield(here, this.tr(R.string.g_ad), this.tr(R.string.g_ad_body), this.tr(R.string.g_close)) { closeAd(here) }
-            return
+            tell(Alerts.Kind.PAYMENT, pkg, if (AdRules.isPayApp(pkg)) tr(R.string.m_payapp, Phone.label(this, pkg)) else tr(R.string.m_buy, Phone.label(this, pkg)))
+        when (act) {
+            ScreenRules.Act.CLOSE_AD -> {
+                tell(Alerts.Kind.AD, pkg, tr(R.string.m_ad, Phone.label(this, pkg)))
+                showShield(here, tr(R.string.g_ad), tr(R.string.g_ad_body), tr(R.string.g_close)) { closeAd(here) }
+            }
+            ScreenRules.Act.KEEP -> welcome = pkg
+            ScreenRules.Act.CHECK_APP -> { welcome = ""; checkBadApp(pkg) }
+            else -> {}
         }
-        // Opened by a tap on the home screen: keep its content and only cover the ads.
-        val invited = SystemClock.uptimeMillis() - lastTapAt < 3000 && (lastTapIn == Phone.home(this)?.first || lastTapIn == pkg)
-        if (invited) welcome = pkg
-        if (welcome != pkg) { welcome = ""; checkBadApp(pkg) }
     }
 
     private fun closeAd(here: String) {
@@ -199,7 +215,7 @@ class GuardService : AccessibilityService() {
         if (shield != null || !store.coverAds && !store.alertsOn) { put(emptyList()); return }
         val win = runCatching { windows }.getOrNull().orEmpty()
             .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
-            ?: windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
+            ?: runCatching { windows }.getOrNull().orEmpty().firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
         val root = win?.root
         val p = root?.packageName?.toString()
         // Windows that suspicious apps float on top of other apps.
@@ -211,6 +227,9 @@ class GuardService : AccessibilityService() {
                 val l = level(o) { if (it == Level.BAD) eyes.post(scanTask) }
                 if (l == Level.BAD) Rect().also { r -> w.getBoundsInScreen(r) } else null
             }
+        // Settings may load a page into a generic screen and name it a moment later.
+        val t = win?.title?.toString()
+        if (p != null && p == pkg && t != null && t != title && AdRules.isPowerTitle(p, cls, t)) main.post { if (p == pkg) { title = t; onScreen() } }
         if (root == null || p == null || p in neverTouch) { put(floating); return }
         val home = Phone.home(this)?.first
         if (p == home && level(p) { if (it != null) eyes.post(scanTask) } == null) { put(floating); return }
@@ -245,10 +264,7 @@ class GuardService : AccessibilityService() {
     }
 
     /** On a home screen, cover the smaller ads first and never more than 40% in total. */
-    private fun underCap(boxes: List<Rect>, s: Rect): List<Rect> {
-        var left = s.width().toLong() * s.height() * 4 / 10
-        return boxes.sortedBy { it.width().toLong() * it.height() }.filter { val a = it.width().toLong() * it.height(); if (a <= left) { left -= a; true } else false }
-    }
+    private fun underCap(boxes: List<Rect>, s: Rect) = ScreenRules.underCap(boxes, s.width().toLong() * s.height()) { it.width().toLong() * it.height() }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun fits(r: Rect, s: Rect) = r.width() >= dp(40) && r.height() >= dp(24) &&
@@ -278,10 +294,14 @@ class GuardService : AccessibilityService() {
                 runCatching { wm.updateViewLayout(v, params(r)) }
                 covers[i] = v to r
             } else {
-                val v = TextView(this).apply {
-                    text = this@GuardService.tr(R.string.g_cover); textSize = 16f; gravity = Gravity.CENTER
-                    setTextColor(Color.DKGRAY); setBackgroundColor(Color.rgb(232, 230, 220))
+                val v = android.widget.FrameLayout(this).apply {
+                    setBackgroundColor(Color.rgb(240, 238, 230))
                     setOnClickListener { } // swallow the tap
+                    addView(TextView(this@GuardService).apply {
+                        text = this@GuardService.tr(R.string.g_cover); textSize = 15f; setTextColor(Color.rgb(94, 93, 89))
+                        setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_shield_small, 0, 0, 0); compoundDrawablePadding = dp(8)
+                        gravity = Gravity.CENTER_VERTICAL
+                    }, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                 }
                 if (runCatching { wm.addView(v, params(r)) }.isSuccess) covers += v to r
             }
@@ -309,24 +329,37 @@ class GuardService : AccessibilityService() {
 
     // ---------- full-screen cover ----------
 
+    private fun round(color: Int, radius: Int, stroke: Int? = null) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != null) setStroke(dp(1), stroke)
+    }
+
     private fun showShield(key: String, title: String, text: String, button: String?, action: () -> Unit) {
         if (shield != null && shieldFor == key) return
         hideShield(); clearCovers()
-        val pad = dp(28)
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(pad, pad, pad, pad); setBackgroundColor(Color.rgb(250, 249, 245))
-            setOnClickListener { }
+        val pad = dp(24)
+        val ink = Color.rgb(20, 20, 19); val muted = Color.rgb(94, 93, 89)
+        val page = android.widget.FrameLayout(this).apply { setBackgroundColor(Color.rgb(250, 249, 245)); setOnClickListener { } }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(pad, dp(32), pad, pad); background = round(Color.WHITE, 32, Color.rgb(232, 230, 220))
         }
-        fun label(t: String, size: Float) = TextView(this).apply {
-            this.text = t; textSize = size; gravity = Gravity.CENTER; setTextColor(Color.rgb(20, 20, 19)); setPadding(0, 0, 0, pad)
+        val badge = android.widget.FrameLayout(this).apply { background = round(Color.rgb(233, 237, 226), 44) }
+        badge.addView(android.widget.ImageView(this).apply { setImageResource(R.drawable.ic_shield) },
+            android.widget.FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
+        card.addView(badge, LinearLayout.LayoutParams(dp(88), dp(88)).apply { bottomMargin = dp(20) })
+        fun label(t: String, size: Float, color: Int, serif: Boolean = false) = TextView(this).apply {
+            this.text = t; textSize = size; gravity = Gravity.CENTER; setTextColor(color); setLineSpacing(0f, 1.15f)
+            if (serif) typeface = android.graphics.Typeface.SERIF
         }
-        box.addView(label(title, 34f).apply { typeface = android.graphics.Typeface.SERIF }); box.addView(label(text, 22f))
-        if (button != null) box.addView(Button(this).apply {
-            this.text = button; textSize = 24f; isAllCaps = false; setTextColor(Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.rgb(86, 107, 67)); cornerRadius = dp(22).toFloat() }; minHeight = dp(80)
+        card.addView(label(title, 30f, ink, serif = true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        if (text.isNotEmpty()) card.addView(label(text, 20f, muted), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(28) })
+        if (button != null) card.addView(Button(this).apply {
+            this.text = button; textSize = 21f; isAllCaps = false; setTextColor(Color.WHITE); stateListAnimator = null
+            background = round(Color.rgb(86, 107, 67), 20); minHeight = dp(68)
             setOnClickListener { action() }
         }, LinearLayout.LayoutParams(-1, -2))
+        page.addView(card, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { leftMargin = dp(20); rightMargin = dp(20) })
+        val box = page
         if (runCatching { wm.addView(box, params(null)) }.isSuccess) {
             shield = box; shieldFor = key
             android.util.Log.d("QuietPhone", "Covered ${SystemClock.uptimeMillis() - screenAt} ms after the screen changed")
@@ -344,5 +377,9 @@ class GuardService : AccessibilityService() {
         hideShield(); clearCovers(); return super.onUnbind(intent) }
     override fun onDestroy() { runCatching { unregisterReceiver(installs) }; contentResolver.unregisterContentObserver(settingsWatch); Live.guard.value = false; eyes.removeCallbacksAndMessages(null); eyesThread.quitSafely(); main.removeCallbacksAndMessages(null); bg.shutdownNow(); super.onDestroy() }
 
-    private companion object { const val INSTALL = "install"; const val WATCH = 7 }
+    private companion object {
+        const val INSTALL = "install"; const val SETTINGS = "settings"; const val HOME = "home"; const val WATCH = 7
+        /** These stay up when the screen changes underneath, until he presses the button. */
+        val STICKY = setOf(INSTALL, SETTINGS, HOME)
+    }
 }

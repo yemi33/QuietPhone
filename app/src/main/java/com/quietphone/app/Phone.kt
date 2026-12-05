@@ -38,6 +38,8 @@ object Phone {
 
     /** Set while the person is removing an app here, so the install lock does not get in the way. */
     @Volatile var removingUntil = 0L
+    /** Set when "Turn on" asks Android for the VPN, so only that question gets through settings protection. */
+    @Volatile var askingVpnUntil = 0L
     fun guardOn(c: Context) = android.provider.Settings.Secure.getString(c.contentResolver,
         android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().contains(c.packageName + "/")
 

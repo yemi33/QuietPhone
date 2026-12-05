@@ -80,6 +80,17 @@ Then use Family settings > Strong lock. To undo it, tap Give up phone-owner cont
 ## Developing
 
 - `app/` is QuietPhone. `adtest/` is a fake ad app for testing. Don't install it on his phone.
-- Tests: `./gradlew :app:testDebugUnitTest :app:lintDebug`
 - The ad list is [StevenBlack/hosts](https://github.com/StevenBlack/hosts), refreshed every 3 days. Allowed lookups go to Cloudflare's 1.1.1.2, then to the network's own DNS.
 - The APK is signed with this Mac's debug key. Build updates on the same Mac.
+
+## Testing
+
+Three layers. Run all three before sharing a new build.
+
+| What | Command | Needs |
+|---|---|---|
+| Rules: bad-app scoring, what the guard does on each screen, ad ids and labels, power screens, texts, PIN | `./gradlew :app:testDebugUnitTest` | nothing |
+| Family setup, PIN lock and every family setting | `./gradlew :app:connectedDebugAndroidTest` | an emulator |
+| The real thing against fake spam apps: ad blocking, ad covers, pop-ups, floating ads, install lock, settings protection, home takeover, caretaker texts | `scripts/e2e.sh <emulator-serial>` | an emulator made for testing |
+
+`scripts/e2e.sh` installs fake apps, changes settings and replaces QuietPhone's PIN, so it only runs on an emulator whose AVD name starts with `QPTest` (or with `--force`). It never runs on a real phone. It was written for a Pixel-style emulator with a Play Store image (API 37, 1080×2400); one check taps the Accessibility row in Settings by position.
