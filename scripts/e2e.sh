@@ -15,7 +15,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 ADB="$SDK/platform-tools/adb"
 A() { "$ADB" -s "$S" "$@"; }
-SH() { "$ADB" -s "$S" shell "$@"; }
+SH() { A shell "$@"; }
 T() { python3 "$ROOT/scripts/e2e_tool.py" "$@"; }
 P=com.quietphone.app
 W=1080; H=2400
@@ -38,12 +38,12 @@ small_covers() { covers | awk -v w=$W -v h=$H '!($3-$1>=w && $4-$2>=h*9/10)' ; }
 not_full()  { ! full_cover; }
 no_covers() { [[ -z $(covers) ]]; }
 at_least()  { [[ $(covers | grep -c .) -ge $1 ]]; }
-focused()   { focus | grep -q "$1"; }
-not_focused() { ! focus | grep -q "$1"; }
+focused()   { SH dumpsys window | grep mCurrentFocus | grep -q "$1"; }
+not_focused() { ! focused "$1"; }
 logged()    { A logcat -d -s QuietPhone:D | grep -q "$1"; }
 tapped()    { adtest | grep -q "$1"; }
 not_tapped() { ! adtest | grep -q "$1"; }
-alerted()   { SH run-as $P cat shared_prefs/alerts.xml 2>/dev/null | grep -q "$1"; }
+alerted()   { SH run-as $P cat shared_prefs/alerts.xml | grep -q "$1"; }
 focus()     { SH dumpsys window | grep -m1 mCurrentFocus; }
 decided()   { A logcat -d -s QuietPhone:D | grep "Screen $1" | tail -1; }
 adtest()    { A logcat -d -s ADTEST:I; }
@@ -92,13 +92,13 @@ section "Full-screen ad"
 clear_screen
 SH am start -n com.fake.news/com.google.android.gms.ads.AdActivity >/dev/null
 WHY="no full-screen cover"; check "Full-screen ad is covered" until_ok 4 full_cover
-WHY="$(decided com.fake.news)"; check "It was recognised as an ad" sh -c "'$ADB' -s $S logcat -d -s QuietPhone:D | grep -q 'AdActivity.*CLOSE_AD'"
+WHY="$(decided com.fake.news)"; check "It was recognised as an ad" logged 'AdActivity.*CLOSE_AD'
 MS=$(A logcat -d -s QuietPhone:D | grep -o 'Covered [0-9]* ms' | head -1 | grep -o '[0-9]*')
 WHY="${MS:-?} ms"; check "Covered within 500 ms (${MS:-?} ms)" test "${MS:-9999}" -le 500
 press_shield_button; sleep 2.5
-WHY="$(focus)"; check "\"Close the ad\" closes it" sh -c "! '$ADB' -s $S shell dumpsys window | grep mCurrentFocus | grep -q AdActivity"
+WHY="$(focus)"; check "\"Close the ad\" closes it" not_focused AdActivity
 WHY="cover still up"; check "Cover goes away after closing" until_ok 3 no_covers
-WHY="$(alerts | head -3)"; check "Caretaker told about the ad" sh -c "'$ADB' -s $S shell run-as $P cat shared_prefs/alerts.xml | grep -q 'full-screen ad was blocked in Daily Reader'"
+WHY="$(alerts | head -3)"; check "Caretaker told about the ad" alerted 'full-screen ad was blocked in Daily Reader'
 
 section "Ads inside a page he opened"
 clear_screen
@@ -115,30 +115,30 @@ if [[ ${#C[@]} -ge 2 ]]; then
   SH input tap $(((l2+r2)/2)) $((b2+150)); sleep 0.8         # OTHER BUTTON, just below the card
 fi
 WHY="$(adtest | tail -4)"
-check "Tap on the banner ad never reaches it" sh -c "! '$ADB' -s $S logcat -d -s ADTEST:I | grep -q 'TAP WIN A PRIZE'"
-check "Tap on the sponsored card never reaches it" sh -c "! '$ADB' -s $S logcat -d -s ADTEST:I | grep -q 'TAP SPONSORED CARD'"
-check "Real button above the ad still works" sh -c "'$ADB' -s $S logcat -d -s ADTEST:I | grep -q 'TAP REAL BUTTON'"
-check "Real button below the ad still works" sh -c "'$ADB' -s $S logcat -d -s ADTEST:I | grep -q 'TAP OTHER BUTTON'"
+check "Tap on the banner ad never reaches it" not_tapped 'TAP WIN A PRIZE'
+check "Tap on the sponsored card never reaches it" not_tapped 'TAP SPONSORED CARD'
+check "Real button above the ad still works" tapped 'TAP REAL BUTTON'
+check "Real button below the ad still works" tapped 'TAP OTHER BUTTON'
 
 section "Payment form"
 SH am start -n com.fake.news/com.fake.cleaner.Pay >/dev/null
-WHY="$(alerts | head -2)"; check "Caretaker told about a card form" until_ok 6 sh -c "'$ADB' -s $S shell run-as $P cat shared_prefs/alerts.xml | grep -q 'card payment form is open in Daily Reader'"
+WHY="$(alerts | head -2)"; check "Caretaker told about a card form" until_ok 6 alerted 'card payment form is open in Daily Reader'
 
 section "Suspicious app that pops up by itself"
 clear_screen
 SH am start -n com.fake.cleaner/com.fake.cleaner.Main >/dev/null
 WHY="no full-screen cover"; check "Uninvited BAD app (Super Cleaner) is covered" until_ok 5 full_cover
-WHY="$(decided com.fake.cleaner)"; check "It was checked, not trusted" sh -c "'$ADB' -s $S logcat -d -s QuietPhone:D | grep -q 'com.fake.cleaner/.*CHECK_APP'"
-WHY="$(alerts | head -2)"; check "Caretaker told about the suspicious app" until_ok 4 sh -c "'$ADB' -s $S shell run-as $P cat shared_prefs/alerts.xml | grep -q 'suspicious app came on screen and was blocked: Super Cleaner'"
+WHY="$(decided com.fake.cleaner)"; check "It was checked, not trusted" logged 'com.fake.cleaner/.*CHECK_APP'
+WHY="$(alerts | head -2)"; check "Caretaker told about the suspicious app" until_ok 4 alerted 'suspicious app came on screen and was blocked: Super Cleaner'
 press_shield_button; sleep 1.5
-WHY="$(focus)"; check "\"Go to home screen\" goes home" sh -c "'$ADB' -s $S shell dumpsys window | grep mCurrentFocus | grep -q nexuslauncher"
+WHY="$(focus)"; check "\"Go to home screen\" goes home" focused nexuslauncher
 
 section "Suspicious app he opened himself"
 clear_screen
 # A tap on the home screen (the Phone icon in the dock), then the app opens: the same as him opening it.
 SH input tap $((W*147/1000)) $((H*835/1000)); sleep 0.6
 SH am start -n com.fake.cleaner/com.fake.cleaner.Main >/dev/null; sleep 3
-WHY="$(decided com.fake.cleaner)"; check "Opened by him: content kept (KEEP)" sh -c "'$ADB' -s $S logcat -d -s QuietPhone:D | grep -q 'com.fake.cleaner/.*KEEP'"
+WHY="$(decided com.fake.cleaner)"; check "Opened by him: content kept (KEEP)" logged 'com.fake.cleaner/.*KEEP'
 WHY="full-screen cover found"; check "No full-screen cover over his app" not_full
 WHY="$(covers | wc -l) covers"; check "Its ads are still covered" until_ok 3 at_least 2
 
@@ -150,18 +150,18 @@ F=$(covers | awk '($3-$1)==800 && ($4-$2)==400')
 WHY="covers: $(covers | tr '\n' ';')"; check "Floating ad window is covered exactly" test -n "$F"
 WHY="full-screen cover found"; check "App underneath is not hidden" not_full
 if [[ -n $F ]]; then read -r l t r b <<<"$F"; SH input tap $(((l+r)/2)) $(((t+b)/2)); sleep 0.6; fi
-check "Tap on the floating ad never reaches it" sh -c "! '$ADB' -s $S logcat -d -s ADTEST:I | grep -q 'TAP FLOATING AD'"
+check "Tap on the floating ad never reaches it" not_tapped 'TAP FLOATING AD'
 SH am force-stop com.fake.cleaner
 
 section "Install lock"
 clear_screen
 SH am start -a android.intent.action.VIEW -d "market://details?id=com.example.game" >/dev/null
-WHY="$(decided com.android.vending)"; check "Play Store is blocked" until_ok 5 sh -c "'$ADB' -s $S logcat -d -s QuietPhone:D | grep -q 'com.android.vending/.*BLOCK_INSTALL'"
-WHY="$(focus)"; check "Sent back to the home screen" until_ok 3 sh -c "'$ADB' -s $S shell dumpsys window | grep mCurrentFocus | grep -q nexuslauncher"
-WHY="$(alerts | head -2)"; check "Caretaker told about the install try" until_ok 4 sh -c "'$ADB' -s $S shell run-as $P cat shared_prefs/alerts.xml | grep -q 'install screen was opened and blocked'"
+WHY="$(decided com.android.vending)"; check "Play Store is blocked" until_ok 5 logged 'com.android.vending/.*BLOCK_INSTALL'
+WHY="$(focus)"; check "Sent back to the home screen" until_ok 3 focused nexuslauncher
+WHY="$(alerts | head -2)"; check "Caretaker told about the install try" until_ok 4 alerted 'install screen was opened and blocked'
 clear_screen
 SH am start -a android.intent.action.DELETE -d package:com.fake.news >/dev/null; sleep 2.5
-WHY="$(decided packageinstaller)"; check "Uninstall screens stay open" sh -c "'$ADB' -s $S shell dumpsys window | grep mCurrentFocus | grep -q packageinstaller"
+WHY="$(decided packageinstaller)"; check "Uninstall screens stay open" focused packageinstaller
 SH input keyevent 4
 
 section "Settings protection"
@@ -171,13 +171,13 @@ for a in android.settings.ACCESSIBILITY_SETTINGS android.settings.action.MANAGE_
   clear_screen
   SH am start -a $a >/dev/null
   WHY="$(A logcat -d -s QuietPhone:D | grep Screen | tail -1)"
-  check "Blocked: ${a##*.}" until_ok 4 sh -c "'$ADB' -s $S logcat -d -s QuietPhone:D | grep -q BLOCK_SETTINGS"
+  check "Blocked: ${a##*.}" until_ok 4 logged BLOCK_SETTINGS
 done
 clear_screen
 SH am start -a android.settings.SETTINGS >/dev/null; sleep 2
-WHY="$(decided com.android.settings)"; check "Main Settings stays open" sh -c "'$ADB' -s $S shell dumpsys window | grep mCurrentFocus | grep -q com.android.settings"
+WHY="$(decided com.android.settings)"; check "Main Settings stays open" focused com.android.settings
 SH am start -a android.settings.WIFI_SETTINGS >/dev/null; sleep 2
-WHY="$(focus)"; check "Wi-Fi settings stay open" sh -c "'$ADB' -s $S shell dumpsys window | grep mCurrentFocus | grep -q com.android.settings"
+WHY="$(focus)"; check "Wi-Fi settings stay open" focused com.android.settings
 # Inside Settings, Accessibility opens as a generic "SubSettings" page, not its own screen.
 clear_screen
 SH am start -a android.settings.SETTINGS >/dev/null; sleep 2
@@ -186,7 +186,7 @@ A logcat -c
 SH input tap $((W*3/10)) $((H*865/1000)); sleep 2.5   # the Accessibility row, second from the bottom
 if A logcat -d -s QuietPhone:D | grep -q 'SubSettings "Accessibility"'; then
   WHY="$(decided com.android.settings/com.android.settings.SubSettings)"
-  check "Accessibility opened from inside Settings is blocked" sh -c "'$ADB' -s $S logcat -d -s QuietPhone:D | grep -q 'SubSettings \"Accessibility\": BLOCK_SETTINGS'"
+  check "Accessibility opened from inside Settings is blocked" logged 'SubSettings "Accessibility": BLOCK_SETTINGS'
 else bad "Accessibility opened from inside Settings is blocked" "could not find the Accessibility row to tap"; fi
 
 section "Settings changed behind his back"
@@ -195,20 +195,20 @@ SH settings put secure enabled_accessibility_services "$P/$P.GuardService:com.fa
 WHY="$(SH settings get secure enabled_accessibility_services)"
 check "Spam app's accessibility service is switched back off" until_ok 6 sh -c "! '$ADB' -s $S shell settings get secure enabled_accessibility_services | grep -q Spy"
 check "QuietPhone's own service stays on" sh -c "'$ADB' -s $S shell settings get secure enabled_accessibility_services | grep -q GuardService"
-WHY="$(alerts | head -2)"; check "Caretaker told it was changed back" until_ok 4 sh -c "'$ADB' -s $S shell run-as $P cat shared_prefs/alerts.xml | grep -q 'Super Cleaner tried to change a phone setting. It was changed back'"
+WHY="$(alerts | head -2)"; check "Caretaker told it was changed back" until_ok 4 alerted 'Super Cleaner tried to change a phone setting. It was changed back'
 
 section "Home screen takeover"
 clear_screen
 SH cmd package set-home-activity com.fake.home >/dev/null; sleep 0.5
 home   # pressing Home opens the new home screen, and the guard looks again
-WHY="$(alerts | head -2)"; check "Caretaker told the home screen changed" until_ok 8 sh -c "'$ADB' -s $S shell run-as $P cat shared_prefs/alerts.xml | grep -q 'home screen was changed to Pretty Home'"
+WHY="$(alerts | head -2)"; check "Caretaker told the home screen changed" until_ok 8 alerted 'home screen was changed to Pretty Home'
 WHY="no cover"; check "He is offered to bring back his home screen" until_ok 4 full_cover
 SH cmd package set-home-activity com.google.android.apps.nexuslauncher >/dev/null
 
 section "New installs"
 SH pm uninstall com.fake.news >/dev/null; sleep 1
 A install "$ROOT/adtest/build/outputs/apk/news/debug/adtest-news-debug.apk" >/dev/null
-WHY="$(alerts | head -2)"; check "Caretaker told about a new app" until_ok 8 sh -c "'$ADB' -s $S shell run-as $P cat shared_prefs/alerts.xml | grep -q 'New app installed: Daily Reader'"
+WHY="$(alerts | head -2)"; check "Caretaker told about a new app" until_ok 8 alerted 'New app installed: Daily Reader'
 
 section "Caretaker texts"
 LOG=$(alerts)
