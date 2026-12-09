@@ -85,6 +85,8 @@ internal data class TelemetryPayload(
     val integers: Map<String, Int>,
 )
 
+internal const val TELEMETRY_SCHEMA_VERSION = 1
+
 internal fun TelemetryEvent.toPayload(): TelemetryPayload = when (this) {
     is TelemetryEvent.AnalyticsEnabled -> payload("qp_analytics_enabled", "source" to source)
     is TelemetryEvent.AppState -> payload("qp_app_state", "state" to state)
@@ -118,7 +120,7 @@ private fun payload(
     vararg dimensions: Pair<String, Enum<*>>,
     number: Pair<String, Int>? = null,
 ): TelemetryPayload {
-    val version = "schema_version" to 1
+    val version = "schema_version" to TELEMETRY_SCHEMA_VERSION
     return TelemetryPayload(
         name,
         dimensions.associate { (key, value) -> key to value.name.lowercase() },

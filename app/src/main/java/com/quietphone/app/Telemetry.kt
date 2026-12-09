@@ -31,6 +31,7 @@ object ProcessTelemetry : Telemetry {
 
 internal fun interface TelemetrySink {
     fun send(payload: TelemetryPayload)
+    fun reconcileConsent(consent: TelemetryConsent): Boolean = true
 }
 
 internal class TelemetryDispatcher(
@@ -46,7 +47,10 @@ internal class TelemetryDispatcher(
 
     private val sendLock = Any()
     // The queue itself stamps each entry with its generation; cancelling it also rejects stale producers.
-    @Volatile private var active = if (sink != null && consentStore.read() == TelemetryConsent.GRANTED) Generation() else null
+    @Volatile private var active = sink?.let {
+        val consent = consentStore.read()
+        if (it.reconcileConsent(consent) && consent == TelemetryConsent.GRANTED) Generation() else null
+    }
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
     private val overflow = AtomicLong()
     internal val overflowDrops: Long get() = overflow.get()
@@ -76,9 +80,14 @@ internal class TelemetryDispatcher(
         previous?.queue?.cancel()
         // Only a send already admitted by the worker can be in flight; wait for it before returning.
         return synchronized(sendLock) {
-            if (!consentStore.write(consent)) return@synchronized false
-            if (consent == TelemetryConsent.GRANTED) active = Generation()
-            true
+            if (consent == TelemetryConsent.GRANTED) {
+                if (!consentStore.write(consent) || sink?.reconcileConsent(consent) != true) return@synchronized false
+                active = Generation()
+                true
+            } else {
+                val stopped = sink?.reconcileConsent(consent) != false
+                consentStore.write(consent) && stopped
+            }
         }
     }
 

@@ -94,6 +94,41 @@ class TelemetryTest {
         assertTrue(restarted.received.isEmpty())
     }
 
+    @Test fun backendReconcilesColdStartAndOnlyEnablesAfterADurableGrant() {
+        val states = mutableListOf<Pair<TelemetryConsent, TelemetryConsent>>()
+        val disk = TestDisk()
+        val reconcile = { requested: TelemetryConsent ->
+            states.add(requested to TelemetryConsentStore(disk.open()).read())
+            true
+        }
+        val f = Fixture(disk, reconcile = reconcile)
+        assertEquals(listOf(TelemetryConsent.UNKNOWN to TelemetryConsent.UNKNOWN), states)
+
+        disk.commits.addLast(false)
+        assertFalse(f.dispatcher.setConsent(TelemetryConsent.GRANTED))
+        assertEquals(1, states.size)
+        f.consent(TelemetryConsent.GRANTED)
+        assertEquals(TelemetryConsent.GRANTED to TelemetryConsent.GRANTED, states.last())
+
+        val restarted = Fixture(disk, reconcile = reconcile)
+        assertEquals(3, states.size)
+        assertEquals(TelemetryConsent.GRANTED to TelemetryConsent.GRANTED, states.last())
+        restarted.dispatcher.record(foreground)
+        restarted.consent(TelemetryConsent.DENIED)
+        assertEquals(TelemetryConsent.DENIED to TelemetryConsent.GRANTED, states.last())
+        restarted.worker.drain()
+        assertTrue(restarted.received.isEmpty())
+    }
+
+    @Test fun failedBackendActivationDoesNotOpenTheGate() {
+        val disk = TestDisk()
+        Fixture(disk).consent(TelemetryConsent.GRANTED)
+        val f = Fixture(disk, reconcile = { it != TelemetryConsent.GRANTED })
+        assertFalse(f.dispatcher.setConsent(TelemetryConsent.GRANTED))
+        f.recordAndDrain(foreground)
+        assertTrue(f.received.isEmpty())
+    }
+
     @Test fun fullQueueDropsNewEventsWithoutEvictingAcceptedEvents() {
         val f = Fixture()
         f.consent(TelemetryConsent.GRANTED)
@@ -243,20 +278,28 @@ class TelemetryTest {
         assertEquals(listOf(background.toPayload()), restarted.received)
     }
 
-    private class Fixture(val disk: TestDisk = TestDisk(), enabled: Boolean = true) {
+    private class Fixture(
+        val disk: TestDisk = TestDisk(),
+        enabled: Boolean = true,
+        reconcile: (TelemetryConsent) -> Boolean = { true },
+    ) {
         var now = 0L
         var failNextSend = false
         var beforeSend: () -> Unit = {}
         val received = mutableListOf<TelemetryPayload>()
         val worker = ManualWorker()
         val store = TelemetryConsentStore(disk.open())
-        private val sink = TelemetrySink {
-            beforeSend()
-            if (failNextSend) {
-                failNextSend = false
-                throw IllegalStateException("Test sink error")
+        private val sink = object : TelemetrySink {
+            override fun reconcileConsent(consent: TelemetryConsent) = reconcile(consent)
+
+            override fun send(payload: TelemetryPayload) {
+                beforeSend()
+                if (failNextSend) {
+                    failNextSend = false
+                    throw IllegalStateException("Test sink error")
+                }
+                received.add(payload)
             }
-            received.add(it)
         }
         val dispatcher = TelemetryDispatcher(store, sink.takeIf { enabled }, { now }, worker)
 

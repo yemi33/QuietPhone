@@ -1,9 +1,44 @@
 # QuietPhone telemetry boundary
 
-This change adds a schema and dispatcher, not analytics collection. There is no
-SDK, active backend, consent UI, feature instrumentation, or upload. Future
-event groups add typed cases to `TelemetryEvent` and use the same
-`ProcessTelemetry` dispatcher; feature code only calls `Telemetry.record`.
+Normal builds contain no Analytics SDK. `-PqpAnalytics=true` includes an
+optional Firebase Analytics backend but does not enable collection or add a
+consent UI or feature instrumentation. `QuietPhoneApp` initializes
+`ProcessTelemetry` before the first activity, service, or receiver. Feature
+code only calls `Telemetry.record` with a typed event.
+
+## Build and verify
+
+- Default (no Firebase config required): `./gradlew :app:assembleDebug
+  :app:assembleRelease :app:testDebugUnitTest`.
+- The Firebase project owner must supply the Android config for
+  `com.quietphone.app` from **separate development and production projects**.
+  Place them at `app/src/debug/google-services.json` and
+  `app/src/release/google-services.json`, respectively. Both are required in
+  enabled mode. Do not use `app/google-services.json`; the build rejects it and
+  never substitutes a config from another variant or location. Do not commit
+  either file. Once supplied, run `./gradlew -PqpAnalytics=true
+  :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest`. No build
+  type, package name, signing setting, or existing build task changes.
+- Use a dedicated test emulator with fresh QuietPhone data. Run
+  `./gradlew -PqpAnalytics=true :app:connectedDebugAndroidTest
+  -Pandroid.testInstrumentationRunnerArguments.class=com.quietphone.app.TelemetryBackendTest`.
+  To isolate each entry point, clear app data on that emulator between runs and
+  append `#<testMethod>` to the class argument. The tests exercise activity,
+  VPN-service binding, and receiver delivery without a grant and check for
+  absent SDK measurement state and the installed privacy defaults. With the
+  development project, also check verbose `FA`/`FA-SVC` logcat and Firebase
+  DebugView for no event logging or upload before consent. Never use production
+  config for telemetry testing.
+
+Pins: Google Services plugin `4.4.4` and Firebase Android BoM `34.7.0`
+(`firebase-analytics` `23.0.0`, main module). Manifest keys follow Google's
+[Android collection controls](https://firebase.google.com/docs/analytics/android/configure-data-collection)
+and [app consent guidance](https://developers.google.com/tag-platform/security/guides/app-consent?platform=android).
+All builds declare disabled/denied defaults. The enabled build also strips the
+SDK's AD_ID permission and auto-init provider through manifest merging. Without
+a current grant, the backend does not initialize Firebase. A grant reconciles
+analytics storage before enabling collection; ads storage, ads user data, ads
+personalization, ad ID collection, and automatic screen reporting stay off.
 
 ## Custom events (schema v1)
 
@@ -41,15 +76,17 @@ app lists, arbitrary strings, phone numbers, PINs or hashes, SMS bodies,
 exceptions or their messages/stacks, exact timestamps, or identifiers. Do not
 serialize settings, alert logs, or logcat, or hash forbidden values. Classify
 outcomes when they occur using only enum categories; unclassified failures use
-the fixed `unknown` code. There are no custom identifiers or user properties in
-this seam.
+the fixed `unknown` code. No custom identifiers are set. After a grant, the
+backend sets only `qp_schema` (schema version) and `qp_build` (Android version
+code) as user properties.
 
 Consent lives in the private `quiet_telemetry_consent` SharedPreferences file,
 separate from protection preferences. A missing, invalid, or stale disclosure
 version starts off. Unknown, denied, and disabled-backend states drop all
 events immediately. Grants open collection only after a successful durable
-write. Revocation closes the local gate before discarding its queue and saving
-the change; a sink call already admitted cannot be recalled. A failed write
+write and backend activation. Revocation closes the local gate before
+discarding its queue, disabling and resetting the SDK, and saving the change;
+a sink call already admitted cannot be recalled. A failed write
 keeps the process off, reports failure to the consent owner, and attempts to
 clear stored consent. If storage also refuses the cleanup, the caller must
 treat persistence as unresolved; a previously saved grant may remain on disk.
