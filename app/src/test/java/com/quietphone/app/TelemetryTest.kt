@@ -210,7 +210,7 @@ class TelemetryTest {
         assertEquals(listOf(cover, failure, error).map { it.toPayload() }, f.received)
         f.now = 600_000
         f.recordAndDrain(payment, suppressed)
-        assertEquals(events.map { it.toPayload() }, f.received)
+        assertEquals(listOf(cover, failure, error, payment, suppressed).map { it.toPayload() }, f.received)
 
         f.received.clear()
         f.consent(TelemetryConsent.DENIED)
@@ -315,10 +315,12 @@ class TelemetryTest {
             }
         }
 
-        private inline fun <reified T> proxy(crossinline handle: (String, Array<out Any>) -> Any?): T =
-            T::class.java.cast(Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, args ->
+        private inline fun <reified T : Any> proxy(crossinline handle: (String, Array<out Any>) -> Any?): T {
+            val proxy = Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, args ->
                 handle(method.name, args.orEmpty())
-            })
+            }
+            return requireNotNull(T::class.java.cast(proxy))
+        }
     }
 
     private fun await(latch: CountDownLatch) = assertTrue(latch.await(5, TimeUnit.SECONDS))

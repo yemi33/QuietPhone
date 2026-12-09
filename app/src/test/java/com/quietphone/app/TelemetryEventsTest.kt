@@ -42,7 +42,7 @@ class TelemetryEventsTest {
             val constructor = event.javaClass.constructors.single { !it.isSynthetic }
             val dimensions = constructor.parameterTypes.map {
                 when {
-                    it.isEnum -> it.enumConstants.toList()
+                    it.isEnum -> requireNotNull(it.enumConstants).toList()
                     it == Boolean::class.javaPrimitiveType -> listOf(true, false)
                     else -> throw AssertionError("Non-allow-listed event constructor argument: $it")
                 }
@@ -51,7 +51,8 @@ class TelemetryEventsTest {
                 combinations.flatMap { prefix -> values.map { prefix + it } }
             }
             for (arguments in combinations) {
-                val payload = constructor.newInstance(*arguments.toTypedArray()).toPayload()
+                val eventCase = requireNotNull(TelemetryEvent::class.java.cast(constructor.newInstance(*arguments.toTypedArray())))
+                val payload = eventCase.toPayload()
                 assertEquals(expected.name, payload.name)
                 assertTrue(payload.name.startsWith("qp_"))
                 val keys = payload.strings.keys + payload.integers.keys
