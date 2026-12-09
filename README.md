@@ -117,6 +117,12 @@ Then use **Family settings › Strong lock**. To undo it, tap **Give up phone-ow
 - The key never goes into the repo: `.gitignore` excludes `.jks` files.
 - If the phone has a debug build, uninstall it first. Android won't replace an app signed with a different key.
 
+## CI / Release
+
+- **CI** runs on pull requests and pushes to `main`: JDK 25, Gradle caching, `:app:testDebugUnitTest`, and `:app:assembleDebug`. The `adtest` module has no unit tests. Emulator tests, including `scripts/e2e.sh`, remain manual.
+- **Release** runs on pushed `v*` tags: the same unit tests and `:app:assembleRelease`, then a GitHub Release titled with the tag and auto-generated notes, attaching `app-release-unsigned.apk`.
+- GitHub builds use no signing secrets. The unsigned APK must be signed before installation; signed builds remain local via `scripts/release.sh` with your existing key and password.
+
 ## What it can't do
 
 - Ads inside YouTube, Facebook and games may not be recognised. Covers rely on labels, names and known ad screens.
