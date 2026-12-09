@@ -61,7 +61,7 @@ QuietPhone is built around one idea: **if they're going to tap it anyway, make s
 ## Privacy
 
 - Nothing on the screen is saved or sent anywhere. Field *names* are read to spot card forms; what is typed is never read.
-- No accounts, no analytics, no server. The only things that leave the phone are DNS lookups and texts to the one number family enters.
+- No QuietPhone account is needed. Protection uses DNS lookups and can text the one number family enters. Standard builds contain no analytics SDK; builds with optional Firebase Analytics keep it off until you explicitly allow it. Turn it off anytime from **Privacy** on the home screen, without a family PIN. See the [privacy policy](docs/privacy-policy.md).
 - The person can always see that family was told: every text also shows as a notification on their own phone.
 
 ## Set it up on their phone (about 15 minutes)

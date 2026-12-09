@@ -1,10 +1,10 @@
 # QuietPhone telemetry boundary
 
 Normal builds contain no Analytics SDK. `-PqpAnalytics=true` includes an
-optional Firebase Analytics backend but does not enable collection or add a
-consent UI or feature instrumentation. `QuietPhoneApp` initializes
-`ProcessTelemetry` before the first activity, service, or receiver. Feature
-code only calls `Telemetry.record` with a typed event.
+optional Firebase Analytics backend. Collection stays off unless a user
+explicitly opts in. `QuietPhoneApp` initializes `ProcessTelemetry` before
+the first activity, service, or receiver. The only instrumented custom event
+is `qp_analytics_enabled`. See the [privacy policy](privacy-policy.md).
 
 ## Build and verify
 
@@ -30,17 +30,43 @@ code only calls `Telemetry.record` with a typed event.
   DebugView for no event logging or upload before consent. Never use production
   config for telemetry testing.
 
+### Development DebugView walkthrough
+
+On a dedicated test emulator, build and install the **debug** APK with the
+development Firebase config described above. Start on an install without a
+saved analytics choice. Run `adb shell setprop debug.firebase.analytics.app
+com.quietphone.app`, then:
+
+1. Finish setup, choose **Keep analytics off**, and use protection. DebugView
+   should show no events from the device.
+2. Open **Privacy** from home without entering a PIN, switch analytics on, and
+   choose **Allow analytics**. Look for exactly one custom
+   `qp_analytics_enabled` with `source=privacy` and `schema_version=1`.
+   Firebase's own automatic events may also appear after consent.
+3. Toggle analytics off from home **Privacy**, force-stop
+   (`adb shell am force-stop com.quietphone.app`), and relaunch. The switch
+   should still be off and no new events should be logged. While off, use
+   protection again, including while offline if testing local storage.
+4. Regrant from **Family settings**. Expect only the new custom grant event
+   with `source=family`, not historical or denied-period events. To verify
+   `source=setup`, run the opt-in on a separate fresh install.
+5. Turn analytics off and run
+   `adb shell setprop debug.firebase.analytics.app .none.` after the demo.
+
 Pins: Google Services plugin `4.4.4` and Firebase Android BoM `34.7.0`
 (`firebase-analytics` `23.0.0`, main module). Manifest keys follow Google's
 [Android collection controls](https://firebase.google.com/docs/analytics/android/configure-data-collection)
 and [app consent guidance](https://developers.google.com/tag-platform/security/guides/app-consent?platform=android).
 The enabled manifest declares disabled/denied defaults and strips the SDK's
 AD_ID permission and auto-init provider through manifest merging. Without
-a current grant, the backend does not initialize Firebase. A grant reconciles
-analytics storage before enabling collection; ads storage, ads user data, ads
+a current grant, the backend does not initialize Firebase. A grant enables collection then grants
+analytics storage; ads storage, ads user data, ads
 personalization, ad ID collection, and automatic screen reporting stay off.
 
 ## Custom events (schema v1)
+
+Only the opt-in event is wired in this slice. The rest of the catalog describes
+typed events reserved for later work; none of them is emitted.
 
 Every event has integer `schema_version=1`. Other dimensions are fixed enum
 strings except where noted. `count_bucket` is `zero`, `one`, `two_five`, or
@@ -83,10 +109,12 @@ code) as user properties.
 Consent lives in the private `quiet_telemetry_consent` SharedPreferences file,
 separate from protection preferences. A missing, invalid, or stale disclosure
 version starts off. Unknown, denied, and disabled-backend states drop all
-events immediately. Grants open collection only after a successful durable
-write and backend activation. Revocation closes the local gate before
-discarding its queue, disabling and resetting the SDK, and saving the change;
-it does not wait for any already-admitted sink call. A failed write
+events immediately. Grants persist the choice, enable SDK collection, grant
+only analytics storage, set the two user properties, and queue one opt-in
+event. Restoring a saved grant at startup emits no opt-in event. Revocation
+closes the local gate, persists denial, disables SDK collection and denies all
+consents, discards the app queue, and resets local SDK analytics data. An event
+already submitted to Firebase before revocation cannot be recalled. A failed write
 keeps the process off, reports failure to the consent owner, and attempts to
 clear stored consent. If storage also refuses the cleanup, the caller must
 treat persistence as unresolved; a previously saved grant may remain on disk.

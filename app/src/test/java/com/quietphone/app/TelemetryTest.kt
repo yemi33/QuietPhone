@@ -115,7 +115,7 @@ class TelemetryTest {
         assertEquals(TelemetryConsent.GRANTED to TelemetryConsent.GRANTED, states.last())
         restarted.dispatcher.record(foreground)
         restarted.consent(TelemetryConsent.DENIED)
-        assertEquals(TelemetryConsent.DENIED to TelemetryConsent.GRANTED, states.last())
+        assertEquals(TelemetryConsent.DENIED to TelemetryConsent.DENIED, states.last())
         restarted.worker.drain()
         assertTrue(restarted.received.isEmpty())
     }
@@ -125,8 +125,55 @@ class TelemetryTest {
         Fixture(disk).consent(TelemetryConsent.GRANTED)
         val f = Fixture(disk, reconcile = { it != TelemetryConsent.GRANTED })
         assertFalse(f.dispatcher.setConsent(TelemetryConsent.GRANTED))
+        assertEquals(TelemetryConsent.DENIED, f.store.read())
         f.recordAndDrain(foreground)
         assertTrue(f.received.isEmpty())
+    }
+
+    @Test fun explicitGrantsEmitOnceAfterActivationAndNeverReplayRevokedData() {
+        val disk = TestDisk()
+        val store = TelemetryConsentStore(disk.open())
+        val calls = mutableListOf<String>()
+        val events = mutableListOf<TelemetryPayload>()
+        val worker = ManualWorker()
+        val sink = object : TelemetrySink {
+            override fun reconcileConsent(consent: TelemetryConsent, explicitGrant: Boolean): Boolean {
+                if (consent != TelemetryConsent.UNKNOWN) assertEquals(consent, store.read())
+                calls += if (explicitGrant) "grant" else consent.name.lowercase()
+                return true
+            }
+
+            override fun resetAfterDenial(): Boolean {
+                calls += "reset"
+                return true
+            }
+
+            override fun send(payload: TelemetryPayload, isCurrent: () -> Boolean) {
+                assertTrue(isCurrent())
+                calls += "send"
+                events += payload
+            }
+        }
+        val dispatcher = TelemetryDispatcher(store, sink, worker = worker)
+
+        dispatcher.record(foreground)
+        assertTrue(dispatcher.setConsent(TelemetryConsent.GRANTED, ConsentSource.SETUP))
+        assertTrue(dispatcher.setConsent(TelemetryConsent.GRANTED, ConsentSource.FAMILY))
+        worker.drain()
+        dispatcher.record(background) // Queued, then revoked before the worker runs.
+        assertTrue(dispatcher.setConsent(TelemetryConsent.DENIED, ConsentSource.PRIVACY))
+        dispatcher.record(foreground)
+        val restarted = TelemetryDispatcher(store, sink, worker = worker)
+        restarted.record(background)
+        worker.drain()
+        assertTrue(restarted.setConsent(TelemetryConsent.GRANTED, ConsentSource.PRIVACY))
+        worker.drain()
+
+        assertEquals(listOf("unknown", "grant", "send", "denied", "reset", "denied", "grant", "send"), calls)
+        assertEquals(
+            listOf("setup", "privacy").map { TelemetryPayload("qp_analytics_enabled", mapOf("source" to it), mapOf("schema_version" to 1)) },
+            events,
+        )
     }
 
     @Test fun fullQueueDropsNewEventsWithoutEvictingAcceptedEvents() {
@@ -290,9 +337,10 @@ class TelemetryTest {
         val worker = ManualWorker()
         val store = TelemetryConsentStore(disk.open())
         private val sink = object : TelemetrySink {
-            override fun reconcileConsent(consent: TelemetryConsent) = reconcile(consent)
+            override fun reconcileConsent(consent: TelemetryConsent, explicitGrant: Boolean) = reconcile(consent)
 
-            override fun send(payload: TelemetryPayload) {
+            override fun send(payload: TelemetryPayload, isCurrent: () -> Boolean) {
+                if (!isCurrent()) return
                 beforeSend()
                 if (failNextSend) {
                     failNextSend = false

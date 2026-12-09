@@ -80,6 +80,10 @@ class FamilySettingsTest {
         field(s(R.string.pin_again)).performTextInput("1357")
         field(s(R.string.family_number)).performTextInput("+821012345678")
         tap(s(R.string.save))
+        if (BuildConfig.QP_ANALYTICS) {
+            ui.onNodeWithText(s(R.string.analytics_decline)).performClick()
+            ui.waitUntil(5000) { ui.onAllNodesWithText(s(R.string.analytics_decline)).fetchSemanticsNodes().isEmpty() }
+        }
         assertNotEquals("1357", store.pin)
         assertTrue(Pin.matches("1357", store.pin!!))
         assertEquals("+821012345678", store.phone)

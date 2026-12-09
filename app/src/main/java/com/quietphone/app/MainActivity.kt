@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,7 +76,7 @@ private val Serif = FontFamily.Serif
 
 private enum class Tone(val ink: Color, val soft: Color) { CALM(Sage, SageSoft), WARN(Ochre, OchreSoft), DANGER(Clay, ClaySoft), PLAIN(Ink, Color(0xFFF0EEE6)) }
 
-private enum class Screen { HOME, APPS, POPUP, PIN, FAMILY }
+private enum class Screen { HOME, APPS, POPUP, PIN, FAMILY, PRIVACY }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,8 +97,15 @@ class MainActivity : ComponentActivity() {
 private fun App(store: Store) {
     val c = LocalContext.current
     var setup by remember { mutableStateOf(store.pin == null) }
+    var showAnalyticsPrompt by rememberSaveable { mutableStateOf(false) }
     var screen by remember { mutableStateOf(Screen.HOME) }
-    if (setup) { SetUp(store) { setup = false }; return }
+    if (setup) {
+        SetUp(store) {
+            setup = false
+            showAnalyticsPrompt = BuildConfig.QP_ANALYTICS
+        }
+        return
+    }
     BackHandler(screen != Screen.HOME) { screen = Screen.HOME }
     // Family settings close when the app is left, so whoever opens it next needs the PIN again.
     // Only a settings page opened from family settings may come back without it, within 5 minutes.
@@ -113,7 +121,11 @@ private fun App(store: Store) {
         Screen.POPUP -> AppList(c.tr(R.string.what_ad), popup = true, store, home)
         Screen.PIN -> EnterPin(store, home) { screen = Screen.FAMILY }
         Screen.FAMILY -> Family(store, home)
+        Screen.PRIVACY -> Page(c.tr(R.string.privacy), home) {
+            AnalyticsConsentUi(TelemetryEvent.ConsentSource.PRIVACY)
+        }
     }
+    if (showAnalyticsPrompt) AnalyticsConsentUi(TelemetryEvent.ConsentSource.SETUP) { showAnalyticsPrompt = false }
 }
 
 // ---------- building blocks ----------
@@ -343,6 +355,7 @@ private fun Home(store: Store, go: (Screen) -> Unit) {
             else -> Hero(Tone.CALM, c.tr(R.string.on_title), c.tr(R.string.count_today, count))
         }
         if (strangeHome) Primary(c.tr(R.string.home_fix), Tone.WARN) { c.go(Intent(Settings.ACTION_HOME_SETTINGS)) }
+        ActionCard(Icons.Rounded.Info, c.tr(R.string.privacy), c.tr(R.string.privacy_sub)) { go(Screen.PRIVACY) }
         Spacer(Modifier.height(2.dp))
         ActionCard(Icons.Rounded.Search, c.tr(R.string.popped), c.tr(R.string.popped_sub), Tone.WARN) { go(Screen.POPUP) }
         ActionCard(Icons.Rounded.CheckCircle, c.tr(R.string.check_apps), c.tr(R.string.check_sub), Tone.CALM) { go(Screen.APPS) }
@@ -581,6 +594,8 @@ private fun Family(store: Store, back: () -> Unit) {
                     store.allowed.map { h -> Triple(c.tr(R.string.block_h, h), Tone.DANGER) { store.allowed = store.allowed - h; AdBlockService.reload(c); tick++; Unit } }
                 rows.forEachIndexed { i, (t, tone, f) -> SRow(t, icon = if (tone == Tone.CALM) Icons.Rounded.Check else Icons.Rounded.Close, tone = tone, last = i == rows.lastIndex, onClick = f) }
             }
+
+            Section(c.tr(R.string.privacy)) { AnalyticsConsentUi(TelemetryEvent.ConsentSource.FAMILY) }
         }
     }
 }

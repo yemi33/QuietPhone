@@ -4,6 +4,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -22,7 +24,10 @@ object ProcessTelemetry : Telemetry {
         dispatcher = TelemetryDispatcher(consentStore, sink)
     }
 
-    internal fun setConsent(consent: TelemetryConsent): Boolean = dispatcher?.setConsent(consent) ?: false
+    internal val consentGranted get() = checkNotNull(dispatcher).consentGranted
+
+    internal fun setConsent(consent: TelemetryConsent, source: TelemetryEvent.ConsentSource): Boolean =
+        checkNotNull(dispatcher).setConsent(consent, source)
 
     override fun record(event: TelemetryEvent) {
         dispatcher?.record(event)
@@ -30,8 +35,9 @@ object ProcessTelemetry : Telemetry {
 }
 
 internal fun interface TelemetrySink {
-    fun send(payload: TelemetryPayload)
-    fun reconcileConsent(consent: TelemetryConsent): Boolean = true
+    fun send(payload: TelemetryPayload, isCurrent: () -> Boolean)
+    fun reconcileConsent(consent: TelemetryConsent, explicitGrant: Boolean = false): Boolean = true
+    fun resetAfterDenial(): Boolean = true
 }
 
 internal class TelemetryDispatcher(
@@ -46,18 +52,27 @@ internal class TelemetryDispatcher(
     }
 
     // The queue itself stamps each entry with its generation; cancelling it also rejects stale producers.
-    @Volatile private var active = sink?.let {
-        val consent = consentStore.read()
-        if (it.reconcileConsent(consent) && consent == TelemetryConsent.GRANTED) Generation() else null
-    }
+    @Volatile private var active: Generation? = null
+    private val granted = MutableStateFlow(false)
+    val consentGranted = granted.asStateFlow()
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
     private val overflow = AtomicLong()
     internal val overflowDrops: Long get() = overflow.get()
     private val attempts = ArrayDeque<Long>(200)
 
     init {
-        if (sink != null) CoroutineScope(worker).launch {
-            for (signal in wakeup) drain(sink)
+        if (sink != null) {
+            val consent = consentStore.read()
+            val reconciled = sink.reconcileConsent(consent)
+            if (consent == TelemetryConsent.GRANTED) {
+                if (reconciled) {
+                    active = Generation()
+                    granted.value = true
+                } else {
+                    revoke()
+                }
+            }
+            CoroutineScope(worker).launch { for (signal in wakeup) drain(sink) }
         }
     }
 
@@ -69,19 +84,35 @@ internal class TelemetryDispatcher(
     }
 
     @Synchronized
-    fun setConsent(consent: TelemetryConsent): Boolean {
+    fun setConsent(consent: TelemetryConsent, source: TelemetryEvent.ConsentSource? = null): Boolean {
         if (consent == TelemetryConsent.GRANTED) {
             if (sink == null) return false
             if (active != null) return true
-            if (!consentStore.write(consent) || !sink.reconcileConsent(consent)) return false
-            active = Generation()
+            if (!consentStore.write(consent)) return false
+            if (!sink.reconcileConsent(consent, explicitGrant = true)) {
+                revoke()
+                return false
+            }
+            val generation = Generation()
+            // Queue the opt-in before publishing the generation so producers cannot get ahead of it.
+            if (source != null) check(generation.queue.trySend(TelemetryEvent.AnalyticsEnabled(source)).isSuccess)
+            active = generation
+            if (source != null) wakeup.trySend(Unit)
+            granted.value = true
             return true
         }
+        return revoke()
+    }
+
+    private fun revoke(): Boolean {
         val previous = active
         active = null
+        granted.value = false
+        val saved = consentStore.write(TelemetryConsent.DENIED)
+        val stopped = sink?.reconcileConsent(TelemetryConsent.DENIED) != false
         previous?.queue?.cancel()
-        val stopped = sink?.reconcileConsent(consent) != false
-        return consentStore.write(consent) && stopped
+        val reset = sink?.resetAfterDenial() != false
+        return saved && stopped && reset
     }
 
     private fun drain(sink: TelemetrySink) {
@@ -96,7 +127,7 @@ internal class TelemetryDispatcher(
                 if (active !== generation) return
                 attempts.addLast(now)
                 try {
-                    sink.send(payload)
+                    sink.send(payload) { active === generation }
                 } catch (_: Exception) {
                     log.warning("Telemetry sink failed")
                 }

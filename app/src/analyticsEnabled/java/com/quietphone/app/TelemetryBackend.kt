@@ -11,41 +11,66 @@ import com.google.firebase.analytics.FirebaseAnalytics.ConsentType
 internal fun createTelemetryBackend(context: Context): TelemetrySink = TelemetryBackend(context.applicationContext)
 
 private class TelemetryBackend(private val context: Context) : TelemetrySink {
-    @Volatile private var analytics: FirebaseAnalytics? = null
+    private var analytics: FirebaseAnalytics? = null
+    private var needsReset = false
 
-    override fun reconcileConsent(consent: TelemetryConsent): Boolean {
+    @Synchronized
+    override fun reconcileConsent(consent: TelemetryConsent, explicitGrant: Boolean): Boolean {
         if (consent != TelemetryConsent.GRANTED) {
-            val sdk = analytics
-            analytics = null
-            sdk?.let {
-                it.setAnalyticsCollectionEnabled(false)
-                it.setConsent(consentSettings(ConsentStatus.DENIED))
-                it.resetAnalyticsData()
-            }
-            return true
+            val sdk = analytics ?: return true
+            needsReset = true
+            return stopCollection(sdk)
         }
 
-        // The manifest removes Firebase's auto-init provider, so only a current grant can start it.
-        if (FirebaseApp.initializeApp(context) == null) {
-            Log.e("QuietPhone", "Cannot enable telemetry: Firebase configuration is unavailable")
-            return false
+        return updateSdk("enable") {
+            val firstActivation = analytics == null
+            // The auto-init provider is removed; only a current grant can start Firebase.
+            val sdk = analytics ?: run {
+                if (FirebaseApp.initializeApp(context) == null) {
+                    Log.e("QuietPhone", "Cannot enable telemetry: Firebase configuration is unavailable")
+                    return false
+                }
+                FirebaseAnalytics.getInstance(context).also { analytics = it }
+            }
+            // An earlier process may have died after persisting denial but before the SDK reset.
+            if ((firstActivation && explicitGrant) || needsReset) {
+                if (!stopCollection(sdk) || !resetAfterDenial()) return false
+            }
+            sdk.setAnalyticsCollectionEnabled(true)
+            sdk.setConsent(consentSettings(ConsentStatus.GRANTED))
+            sdk.setUserProperty("qp_schema", TELEMETRY_SCHEMA_VERSION.toString())
+            sdk.setUserProperty("qp_build", BuildConfig.VERSION_CODE.toString())
         }
-        val sdk = FirebaseAnalytics.getInstance(context)
-        sdk.setConsent(consentSettings(ConsentStatus.GRANTED))
-        sdk.setAnalyticsCollectionEnabled(true)
-        sdk.setUserProperty("qp_schema", TELEMETRY_SCHEMA_VERSION.toString())
-        sdk.setUserProperty("qp_build", BuildConfig.VERSION_CODE.toString())
-        analytics = sdk
-        return true
     }
 
-    override fun send(payload: TelemetryPayload) {
-        val sdk = analytics ?: return
+    @Synchronized
+    override fun resetAfterDenial(): Boolean {
+        val sdk = analytics ?: return true
+        return updateSdk("reset") { sdk.resetAnalyticsData() }.also { needsReset = !it }
+    }
+
+    @Synchronized
+    override fun send(payload: TelemetryPayload, isCurrent: () -> Boolean) {
         val params = Bundle().apply {
             payload.strings.forEach { (key, value) -> putString(key, value) }
             payload.integers.forEach { (key, value) -> putLong(key, value.toLong()) }
         }
-        sdk.logEvent(payload.name, params)
+        // Check the generation under the same lock as Firebase collection changes.
+        if (isCurrent()) checkNotNull(analytics).logEvent(payload.name, params)
+    }
+
+    private fun stopCollection(sdk: FirebaseAnalytics): Boolean {
+        val disabled = updateSdk("disable") { sdk.setAnalyticsCollectionEnabled(false) }
+        val denied = updateSdk("deny") { sdk.setConsent(consentSettings(ConsentStatus.DENIED)) }
+        return disabled && denied
+    }
+
+    private inline fun updateSdk(operation: String, action: () -> Unit): Boolean = try {
+        action()
+        true
+    } catch (_: RuntimeException) {
+        Log.e("QuietPhone", "Could not $operation Firebase Analytics")
+        false
     }
 
     private fun consentSettings(analyticsStorage: ConsentStatus) = mapOf(
