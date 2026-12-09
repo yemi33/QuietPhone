@@ -210,13 +210,14 @@ class GuardService : AccessibilityService() {
     private fun scan() {
         lastScan = SystemClock.uptimeMillis()
         if (shield != null || !store.coverAds && !store.alertsOn) { put(emptyList()); return }
-        val win = runCatching { windows }.getOrNull().orEmpty()
-            .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
-            ?: runCatching { windows }.getOrNull().orEmpty().firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
+        // One read of the window list per scan, so every choice below sees the same screen. Never kept past this scan.
+        val all = runCatching { windows }.getOrNull().orEmpty()
+        val win = all.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
+            ?: all.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
         val root = win?.root
         val p = root?.packageName?.toString()
         // Windows that suspicious apps float on top of other apps.
-        val floating = if (!store.coverAds) emptyList() else runCatching { windows }.getOrNull().orEmpty()
+        val floating = if (!store.coverAds) emptyList() else all
             .filter { it.type == AccessibilityWindowInfo.TYPE_SYSTEM }
             .mapNotNull { w ->
                 val o = w.root?.packageName?.toString() ?: return@mapNotNull null
