@@ -34,8 +34,8 @@ Pins: Google Services plugin `4.4.4` and Firebase Android BoM `34.7.0`
 (`firebase-analytics` `23.0.0`, main module). Manifest keys follow Google's
 [Android collection controls](https://firebase.google.com/docs/analytics/android/configure-data-collection)
 and [app consent guidance](https://developers.google.com/tag-platform/security/guides/app-consent?platform=android).
-All builds declare disabled/denied defaults. The enabled build also strips the
-SDK's AD_ID permission and auto-init provider through manifest merging. Without
+The enabled manifest declares disabled/denied defaults and strips the SDK's
+AD_ID permission and auto-init provider through manifest merging. Without
 a current grant, the backend does not initialize Firebase. A grant reconciles
 analytics storage before enabling collection; ads storage, ads user data, ads
 personalization, ad ID collection, and automatic screen reporting stay off.

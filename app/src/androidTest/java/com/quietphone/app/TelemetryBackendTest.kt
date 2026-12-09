@@ -53,10 +53,12 @@ class TelemetryBackendTest {
         val pm = context.packageManager
         @Suppress("DEPRECATION")
         val app = pm.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+        @Suppress("DEPRECATION")
+        val permissions = pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
         assertEquals(QuietPhoneApp::class.java.name, app.className)
         assertNull(pm.resolveContentProvider("${context.packageName}.firebaseinitprovider", 0))
-        assertEquals(PackageManager.PERMISSION_DENIED,
-            pm.checkPermission("com.google.android.gms.permission.AD_ID", context.packageName))
+        assertFalse("com.google.android.gms.permission.AD_ID" in permissions)
+        assertFalse("android.permission.ACCESS_ADSERVICES_AD_ID" in permissions)
         for (key in listOf(
             "firebase_analytics_collection_enabled",
             "google_analytics_default_allow_analytics_storage",
@@ -66,7 +68,11 @@ class TelemetryBackendTest {
             "google_analytics_adid_collection_enabled",
             "google_analytics_automatic_screen_reporting_enabled",
         )) {
-            assertEquals(key, false, app.metaData?.get(key))
+            if (BuildConfig.QP_ANALYTICS) {
+                assertEquals(key, false, app.metaData?.getBoolean(key, true))
+            } else {
+                assertFalse(key, app.metaData?.containsKey(key) == true)
+            }
         }
     }
 

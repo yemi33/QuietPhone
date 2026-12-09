@@ -21,6 +21,7 @@ if (analyticsEnabled) {
         val config = layout.projectDirectory.file(path)
         val json = providers.fileContents(config).asText.orNull
             ?: throw GradleException("-PqpAnalytics=true requires app/$path; obtain it from the Firebase project owner.")
+        if (json.isBlank()) throw GradleException("Invalid Firebase JSON in app/$path: the file is empty.")
         val document = try {
             JsonSlurper().parseText(json) as? Map<*, *>
         } catch (e: groovy.json.JsonException) {
@@ -37,6 +38,7 @@ if (analyticsEnabled) {
     }
     pluginManager.apply(libs.plugins.google.services.get().pluginId)
     androidComponents.onVariants { variant ->
+        variant.sources.manifests.addStaticManifestFile("src/analyticsEnabled/AndroidManifest.xml")
         val config = configs.getValue(variant.name)
         val taskName = variant.name.replaceFirstChar { it.uppercaseChar() }
         tasks.named<GoogleServicesTask>("process${taskName}GoogleServices") {
@@ -56,6 +58,7 @@ android {
         versionCode = 2
         versionName = "1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "QP_ANALYTICS", analyticsEnabled.toString())
     }
     sourceSets.named("main") { kotlin.directories.add("src/$analyticsSource/java") }
     // The release key and its password come from scripts/release.sh, never from a file in the project.
