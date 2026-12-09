@@ -15,17 +15,19 @@ android {
     }
     // The release key and its password come from scripts/release.sh, never from a file in the project.
     val keystore = System.getenv("QP_KEYSTORE")
+    val password = System.getenv("QP_KEY_PASSWORD")
+    val canSignRelease = !keystore.isNullOrBlank() && !password.isNullOrBlank()
     signingConfigs {
-        if (keystore != null) create("release") {
-            storeFile = file(keystore)
-            storePassword = System.getenv("QP_KEY_PASSWORD")
+        if (canSignRelease) create("release") {
+            storeFile = file(requireNotNull(keystore))
+            storePassword = password
             keyAlias = "quietphone"
-            keyPassword = System.getenv("QP_KEY_PASSWORD")
+            keyPassword = password
         }
     }
     buildTypes {
         release {
-            if (keystore != null) signingConfig = signingConfigs.getByName("release")
+            if (canSignRelease) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
