@@ -29,6 +29,10 @@ is `qp_analytics_enabled`. See the [privacy policy](privacy-policy.md).
   development project, also check verbose `FA`/`FA-SVC` logcat and Firebase
   DebugView for no event logging or upload before consent. Never use production
   config for telemetry testing.
+- Run `AnalyticsConsentTest` and `FamilySettingsTest` separately from the
+  fresh-data `TelemetryBackendTest` when analytics is enabled. The consent UI
+  test deliberately initializes and resets the SDK, which can leave SDK files
+  even after collection is off.
 
 ### Development DebugView walkthrough
 

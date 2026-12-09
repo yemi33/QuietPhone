@@ -33,7 +33,7 @@
     <string name="analytics_off">Off</string>
     <string name="analytics_on">On</string>
     <string name="analytics_unavailable">Off — unavailable in this build</string>
-    <string name="analytics_disclosure_data">If you allow analytics, QuietPhone sends Google Firebase which screen you opted in from and the app and data format versions. Firebase also sends basic app and device information and a random app identifier. Analytics never includes what the accessibility service sees, your PIN, phone numbers, or texts.</string>
+    <string name="analytics_disclosure_data">To check that opt-in works, QuietPhone sends the screen you chose from, the app version, and the data format version to Google Firebase. Firebase also sends basic app and device information and a random app identifier. Analytics never includes what the accessibility service sees, your PIN, phone numbers, or texts.</string>
     <string name="analytics_disclosure_choice">QuietPhone protects your phone the same way either way. You can turn analytics off any time in Privacy on the home screen, without a PIN.</string>
     <string name="analytics_decline">Keep analytics off</string>
     <string name="analytics_accept">Allow analytics</string>

@@ -14,7 +14,7 @@ Standard builds do not include the Firebase Analytics SDK. Builds that include i
 
 ## Retention, offline data, and deletion
 
-The retention policy for user-level and event-level Analytics data is **two months**. The project owner must configure and verify that setting in the Analytics property before sharing an analytics-enabled build; it does not apply to aggregate reports that do not contain individual event data.
+The retention policy for user-level and event-level Analytics data is **two months**. Before sharing an analytics-enabled build, the project owner must verify the two-month setting and turn off retention resets on new user activity in the Analytics property. These controls do not apply to aggregate reports that do not contain individual event data.
 
 While analytics is on, the SDK can store data on the phone and upload it later when a connection is available. Turning analytics off closes QuietPhone's collection gate, saves the choice on the phone, and clears pending local app and SDK analytics data and resets the Analytics app-instance ID. Off periods are not collected for later replay. Revocation cannot recall an upload already sent to Google and is not a request to delete data already on its servers.
 

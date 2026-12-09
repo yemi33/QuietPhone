@@ -19,12 +19,13 @@ class AnalyticsConsentTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val store = Store(context)
     private val consent = TelemetryConsentStore.open(context)
+    private val consentPrefs = context.getSharedPreferences("quiet_telemetry_consent", 0)
     private var scenario: ActivityScenario<MainActivity>? = null
 
     @Before fun clean() {
         assertTrue(ProcessTelemetry.setConsent(TelemetryConsent.DENIED, TelemetryEvent.ConsentSource.PRIVACY))
         // Represent a fresh install, or an upgrade with protection settings but no analytics choice.
-        assertTrue(context.getSharedPreferences("quiet_telemetry_consent", 0).edit().clear().commit())
+        assertTrue(consentPrefs.edit().clear().commit())
         assertTrue(context.getSharedPreferences("quiet", 0).edit().clear().commit())
         FamilyTrip.until = 0
     }
@@ -32,6 +33,7 @@ class AnalyticsConsentTest {
     @After fun close() {
         scenario?.close()
         assertTrue(ProcessTelemetry.setConsent(TelemetryConsent.DENIED, TelemetryEvent.ConsentSource.PRIVACY))
+        assertTrue(consentPrefs.edit().clear().commit())
     }
 
     @Test fun upgradeDefaultsOffAndHomePrivacyNeedsNoPin() {
