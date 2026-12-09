@@ -18,6 +18,8 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - uses: gradle/actions/setup-gradle@v6
       - name: Unit tests and debug APK
         run: ./gradlew --no-configuration-cache :app:testDebugUnitTest :app:assembleDebug
