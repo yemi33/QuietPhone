@@ -53,20 +53,30 @@ personalization, ad ID collection, and automatic screen reporting stay off.
 
 ## Analytics-enabled tag releases
 
-Tag builds default to `disabled`. Only the repository release owner should set
+Pushing a `v*` tag automatically builds a `disabled` release by default.
+Only the repository release owner should set
 the GitHub Actions repository variable `QP_RELEASE_ANALYTICS` to `enabled`,
 after the revocable consent slice has landed and privacy sign-off is recorded.
 Before setting it, provision the `analytics-production` GitHub environment
-with required release reviewers (prevent self-review) and allow deployments
-from `v*` tags only. Keep the `analytics-disabled` environment unrestricted
-and free of secrets.
+with required release reviewers (prevent self-review). Under **Deployment
+branches and tags**, choose **Selected branches and tags**, add only a
+**Branch** rule for `main`, and add **no Tag rules**. Keep `main` protected.
+The environment rule applies to the ref running the workflow, not the APK's
+source tag: a workflow from a tag or another branch must not be able to
+request production secrets. Keep the `analytics-disabled` environment
+unrestricted and free of secrets.
 
 Set `QP_FIREBASE_DEBUG_PROJECT_ID` and `QP_FIREBASE_RELEASE_PROJECT_ID` as
 approved variables in `analytics-production`, and store the corresponding
 raw configs as environment secrets `QP_FIREBASE_DEBUG_JSON` and
 `QP_FIREBASE_RELEASE_JSON`. Do not set these secrets at repository or
-organization scope or share them with pull request workflows. The release
-job also checks that the tag points to a commit on the canonical `main`.
+organization scope or share them with pull request workflows.
+
+When `QP_RELEASE_ANALYTICS=enabled`, pushing the tag does not publish a
+release. Dispatch **Release** from `main` with the existing tag, for example
+`gh workflow run release.yml --ref main -f tag=v1.2.3`. Before requesting
+production approval, the workflow verifies that the tag resolves to a commit
+in canonical `main`'s history and passes that exact commit to the build.
 Missing, invalid, or mismatched config fails the build without falling back
 to an analytics-disabled APK. The release notes report the selected build
 mode; `app-release-unsigned.apk` still requires local signing.

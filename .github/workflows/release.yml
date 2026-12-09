@@ -3,40 +3,90 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing v* tag to release with analytics enabled
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  release:
+  source:
     runs-on: ubuntu-latest
-    environment: ${{ vars.QP_RELEASE_ANALYTICS == 'enabled' && 'analytics-production' || 'analytics-disabled' }}
-    env:
-      ANALYTICS_MODE: ${{ vars.QP_RELEASE_ANALYTICS || 'disabled' }}
-    permissions:
-      contents: write
+    outputs:
+      analytics-mode: ${{ steps.source.outputs.mode }}
+      tag: ${{ steps.source.outputs.tag }}
+      sha: ${{ steps.source.outputs.sha }}
     steps:
+      - name: Require a dispatch from protected canonical main
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != "yemi33/QuietPhone" ||
+                "$GITHUB_REF" != "refs/heads/main" || "$REF_PROTECTED" != "true" ]]; then
+            echo "Dispatch analytics-enabled releases from protected yemi33/QuietPhone main." >&2
+            exit 1
+          fi
       - uses: actions/checkout@v6
+        if: github.event_name == 'workflow_dispatch'
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate analytics mode and tag source
+      - name: Select release mode and verify source
+        id: source
         shell: bash
+        env:
+          ANALYTICS_MODE: ${{ vars.QP_RELEASE_ANALYTICS || 'disabled' }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          case "$ANALYTICS_MODE" in
-            disabled) ;;
-            enabled)
-              if [[ "$GITHUB_REPOSITORY" != "yemi33/QuietPhone" ]] ||
-                 ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
-                echo "Analytics-enabled releases must tag a commit on yemi33/QuietPhone main." >&2
+          case "$GITHUB_EVENT_NAME:$ANALYTICS_MODE" in
+            push:disabled)
+              tag=$GITHUB_REF_NAME
+              sha=$GITHUB_SHA
+              ;;
+            push:enabled)
+              echo "::notice::Dispatch Release from protected main with this tag to build with analytics enabled."
+              exit 0
+              ;;
+            workflow_dispatch:enabled)
+              tag=$RELEASE_TAG
+              if [[ "$tag" != v* ]] || ! git check-ref-format "refs/tags/$tag" ||
+                 ! sha=$(git rev-parse --verify --end-of-options "refs/tags/$tag^{commit}") ||
+                 ! git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
+                echo "Select an existing v* tag whose commit is on the dispatched main revision." >&2
                 exit 1
               fi
+              ;;
+            workflow_dispatch:disabled)
+              echo "Set QP_RELEASE_ANALYTICS to enabled before dispatching a production release." >&2
+              exit 1
               ;;
             *)
               echo "QP_RELEASE_ANALYTICS must be disabled or enabled." >&2
               exit 1
               ;;
           esac
+          printf 'mode=%s\ntag=%s\nsha=%s\n' "$ANALYTICS_MODE" "$tag" "$sha" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: source
+    if: needs.source.outputs.sha != ''
+    runs-on: ubuntu-latest
+    environment: ${{ needs.source.outputs.analytics-mode == 'enabled' && 'analytics-production' || 'analytics-disabled' }}
+    env:
+      ANALYTICS_MODE: ${{ needs.source.outputs.analytics-mode }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -80,7 +130,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.source.outputs.tag }}
         run: |
           gh release create "$TAG" app/build/outputs/apk/release/app-release-unsigned.apk \
             --verify-tag --title "$TAG" --notes "Analytics build mode: $ANALYTICS_MODE." --generate-notes
