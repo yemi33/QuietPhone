@@ -44,7 +44,6 @@ internal class TelemetryDispatcher(
         val throttles = Throttles()
     }
 
-    private val sendLock = Any()
     // The queue itself stamps each entry with its generation; cancelling it also rejects stale producers.
     @Volatile private var active = if (sink != null && consentStore.read() == TelemetryConsent.GRANTED) Generation() else null
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
@@ -74,31 +73,26 @@ internal class TelemetryDispatcher(
         val previous = active
         active = null
         previous?.queue?.cancel()
-        // Only a send already admitted by the worker can be in flight; wait for it before returning.
-        return synchronized(sendLock) {
-            if (!consentStore.write(consent)) return@synchronized false
-            if (consent == TelemetryConsent.GRANTED) active = Generation()
-            true
-        }
+        if (!consentStore.write(consent)) return false
+        if (consent == TelemetryConsent.GRANTED) active = Generation()
+        return true
     }
 
     private fun drain(sink: TelemetrySink) {
         val generation = active ?: return
         while (active === generation) {
             val event = generation.queue.tryReceive().getOrNull() ?: return
-            synchronized(sendLock) {
+            val now = nowMillis()
+            while (attempts.isNotEmpty() && now - attempts.first() >= 60 * MINUTE) attempts.removeFirst()
+            if (attempts.size < 200 && generation.throttles.allow(event, now)) {
+                val payload = event.toPayload()
+                // This check admits the send; revocation never waits on an admitted call.
                 if (active !== generation) return
-                val now = nowMillis()
-                while (attempts.isNotEmpty() && now - attempts.first() >= 60 * MINUTE) attempts.removeFirst()
-                if (attempts.size < 200 && generation.throttles.allow(event, now)) {
-                    val payload = event.toPayload()
-                    if (active !== generation) return
-                    attempts.addLast(now)
-                    try {
-                        sink.send(payload)
-                    } catch (_: Exception) {
-                        log.warning("Telemetry sink failed")
-                    }
+                attempts.addLast(now)
+                try {
+                    sink.send(payload)
+                } catch (_: Exception) {
+                    log.warning("Telemetry sink failed")
                 }
             }
         }

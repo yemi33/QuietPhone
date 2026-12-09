@@ -49,7 +49,7 @@ separate from protection preferences. A missing, invalid, or stale disclosure
 version starts off. Unknown, denied, and disabled-backend states drop all
 events immediately. Grants open collection only after a successful durable
 write. Revocation closes the local gate before discarding its queue and saving
-the change; a sink call already admitted cannot be recalled. A failed write
+the change without waiting for any sink call already admitted. A failed write
 keeps the process off, reports failure to the consent owner, and attempts to
 clear stored consent. If storage also refuses the cleanup, the caller must
 treat persistence as unresolved; a previously saved grant may remain on disk.
