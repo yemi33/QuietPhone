@@ -36,6 +36,17 @@ class AdRulesTest {
         assertFalse(AdRules.isAdLabel("Ad " + "x".repeat(80)))
     }
 
+    @Test fun settingsPackagesRequireTheExactCaseSensitiveSuffix() {
+        listOf("com.android.settings", "com.vendor.settings", ".settings").forEach { pkg ->
+            assertTrue(pkg, AdRules.isPowerScreen(pkg, "$pkg.AccessibilitySettings"))
+            assertTrue(pkg, AdRules.isPowerTitle(pkg, "$pkg.SubSettings", "Accessibility"))
+        }
+        listOf("", "settings", "com.android.Settings", "com.android.settingsx", "com.android.settings.extra").forEach { pkg ->
+            assertFalse(pkg, AdRules.isPowerScreen(pkg, "$pkg.AccessibilitySettings"))
+            assertFalse(pkg, AdRules.isPowerTitle(pkg, "$pkg.SubSettings", "Accessibility"))
+        }
+    }
+
     @Test fun storesInstallersAndUninstall() {
         assertTrue(AdRules.isStore("com.android.vending"))
         assertTrue(AdRules.isStore("com.skt.skaf.A000Z00040")) // ONE store
