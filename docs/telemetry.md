@@ -41,15 +41,36 @@ code only calls `Telemetry.record` with a typed event.
   DebugView for no event logging or upload before consent. Never use production
   config for telemetry testing.
 
+To exercise a cold restart after revocation, install the enabled debug and
+instrumentation APKs on a fresh, dedicated emulator with offline fixture
+configs. Set `serial` to that emulator and run:
+
+```bash
+test_class=com.quietphone.app.TelemetryBackendTest
+runner=com.quietphone.app.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$serial" shell am instrument -w -e telemetryRestartPhase revoke \
+  -e class "$test_class#revokingConsentCancelsAPendingMeasurementJob" "$runner"
+adb -s "$serial" shell am force-stop com.quietphone.app
+adb -s "$serial" shell run-as com.quietphone.app cp files/measurement-before-revoke.xml \
+  shared_prefs/com.google.android.gms.measurement.prefs.xml
+adb -s "$serial" shell am instrument -w -e telemetryRestartPhase restart \
+  -e class "$test_class#coldStartWithDenialLeavesStaleSdkGrantInert" "$runner"
+```
+
+The first phase checks cancellation before the process stops. The second uses a
+stale SDK grant fixture without changing QuietPhone consent, simulating SDK
+cleanup being lost on process death.
+
 Pins: Google Services plugin `4.4.4` and Firebase Android BoM `34.7.0`
 (`firebase-analytics` `23.0.0`, main module). Manifest keys follow Google's
 [Android collection controls](https://firebase.google.com/docs/analytics/android/configure-data-collection)
 and [app consent guidance](https://developers.google.com/tag-platform/security/guides/app-consent?platform=android).
-The enabled manifest declares disabled/denied defaults and strips the SDK's
-AD_ID permission and auto-init provider through manifest merging. Without
-a current grant, the backend does not initialize Firebase. A grant reconciles
-analytics storage before enabling collection; ads storage, ads user data, ads
-personalization, ad ID collection, and automatic screen reporting stay off.
+The enabled manifest declares disabled/denied defaults, disables Firebase's
+measurement job service, service, and receiver, and strips the SDK's AD_ID
+permissions and auto-init provider. Only a current grant enables the measurement
+components and initializes Firebase. A grant reconciles analytics storage before
+enabling collection; ads storage, ads user data, ads personalization, ad ID
+collection, and automatic screen reporting stay off.
 
 ## Protect release tags
 
@@ -139,8 +160,12 @@ separate from protection preferences. A missing, invalid, or stale disclosure
 version starts off. Unknown, denied, and disabled-backend states drop all
 events immediately. Grants open collection only after a successful durable
 write and backend activation. Revocation closes the local gate before
-discarding its queue, disabling and resetting the SDK, and saving the change;
-it does not wait for any already-admitted sink call. A failed write
+discarding its queue, blocking Android dispatch to the measurement components,
+canceling pending measurement jobs, and asking the SDK to disable and reset
+before saving the change. It does not wait for any already-admitted sink call
+or for asynchronous SDK cleanup. On a cold start with denial, the backend keeps
+the components disabled without initializing Firebase, even if the SDK's own
+preferences still contain an old grant. A failed write
 keeps the process off, reports failure to the consent owner, and attempts to
 clear stored consent. If storage also refuses the cleanup, the caller must
 treat persistence as unresolved; a previously saved grant may remain on disk.

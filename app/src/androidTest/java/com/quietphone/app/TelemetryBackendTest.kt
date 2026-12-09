@@ -1,10 +1,14 @@
 package com.quietphone.app
 
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
+import android.os.PersistableBundle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,6 +64,7 @@ class TelemetryBackendTest {
         assertNull(pm.resolveContentProvider("${context.packageName}.firebaseinitprovider", 0))
         assertFalse("com.google.android.gms.permission.AD_ID" in permissions)
         assertFalse("android.permission.ACCESS_ADSERVICES_AD_ID" in permissions)
+        assertUploadComponentsEnabled(false)
         for (key in listOf(
             "firebase_analytics_collection_enabled",
             "google_analytics_default_allow_analytics_storage",
@@ -76,13 +82,71 @@ class TelemetryBackendTest {
         }
     }
 
+    @Test fun revokingConsentCancelsAPendingMeasurementJob() {
+        assumeRestartPhase("revoke")
+        assertTrue(ProcessTelemetry.setConsent(TelemetryConsent.GRANTED))
+        assertUploadComponentsEnabled(true)
+
+        // Model the pinned SDK's on-disk grant without depending on SDK workers or Play Services.
+        previousMeasurementPreferences().writeText("""
+            <map>
+                <boolean name="measurement_enabled" value="true" />
+                <boolean name="measurement_enabled_from_api" value="true" />
+                <string name="consent_settings">G101</string>
+                <int name="consent_source" value="-20" />
+            </map>
+        """.trimIndent())
+
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        val upload = JobInfo.Builder(measurementJobId(), measurementComponent("AppMeasurementJobService"))
+            .setMinimumLatency(TimeUnit.HOURS.toMillis(1))
+            .setExtras(PersistableBundle().apply { putString("action", "com.google.android.gms.measurement.UPLOAD") })
+            .build()
+        assertEquals(JobScheduler.RESULT_SUCCESS, scheduler.schedule(upload))
+        assertEquals(upload.service, scheduler.getPendingJob(upload.id)?.service)
+
+        assertTrue(ProcessTelemetry.setConsent(TelemetryConsent.DENIED))
+        assertEquals(TelemetryConsent.DENIED, TelemetryConsentStore.open(context).read())
+        assertUploadComponentsEnabled(false)
+        assertNull(scheduler.getPendingJob(upload.id))
+    }
+
+    @Test fun coldStartWithDenialLeavesStaleSdkGrantInert() {
+        assumeRestartPhase("restart")
+        assertEquals(TelemetryConsent.DENIED, TelemetryConsentStore.open(context).read())
+        assertEquals(previousMeasurementPreferences().readText(), measurementPreferences().readText())
+        assertUploadComponentsEnabled(false)
+        assertNull(context.getSystemService(JobScheduler::class.java).getPendingJob(measurementJobId()))
+    }
+
+    private fun assumeRestartPhase(phase: String) {
+        assumeTrue(BuildConfig.QP_ANALYTICS && InstrumentationRegistry.getArguments().getString("telemetryRestartPhase") == phase)
+    }
+
+    private fun assertUploadComponentsEnabled(expected: Boolean) {
+        val pm = context.packageManager
+        for (name in listOf("AppMeasurementJobService", "AppMeasurementService")) {
+            val intent = Intent().setComponent(measurementComponent(name))
+            assertEquals(name, expected, pm.queryIntentServices(intent, 0).isNotEmpty())
+        }
+        val receiver = Intent().setComponent(measurementComponent("AppMeasurementReceiver"))
+        assertEquals("AppMeasurementReceiver", expected, pm.queryBroadcastReceivers(receiver, 0).isNotEmpty())
+    }
+
+    private fun measurementComponent(name: String) =
+        ComponentName(context.packageName, "com.google.android.gms.measurement.$name")
+
+    private fun measurementJobId() = "measurement${context.packageName}".hashCode()
+    private fun measurementPreferences() = File(context.dataDir, "shared_prefs/com.google.android.gms.measurement.prefs.xml")
+    private fun previousMeasurementPreferences() = File(context.filesDir, "measurement-before-revoke.xml")
+
     private fun assertMeasurementOff(event: TelemetryEvent) {
         assertTrue(context.applicationContext is QuietPhoneApp)
         assertEquals(TelemetryConsent.UNKNOWN, TelemetryConsentStore.open(context).read())
         ProcessTelemetry.record(event)
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         // On fresh app data the pinned SDK must not create its measurement state or event queue.
-        assertFalse(File(context.dataDir, "shared_prefs/com.google.android.gms.measurement.prefs.xml").exists())
+        assertFalse(measurementPreferences().exists())
         assertFalse(context.getDatabasePath("google_app_measurement_local.db").exists())
     }
 }
