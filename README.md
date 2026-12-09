@@ -124,7 +124,7 @@ Then use **Family settings › Strong lock**. To undo it, tap **Give up phone-ow
 ## CI / Release
 
 - **CI** runs on pull requests and pushes to `main`: JDK 25, Gradle caching, `:app:testDebugUnitTest`, and an analytics-disabled debug APK. It also compiles both analytics-enabled variants and checks their merged manifests using disposable, nonfunctional configs. No Firebase secrets are needed. The `adtest` module has no unit tests. Emulator tests, including `scripts/e2e.sh`, remain manual.
-- **Release** runs automatically with analytics disabled on pushed `v*` tags. Analytics-enabled releases require the [protected production setup](docs/telemetry.md#analytics-enabled-tag-releases) and are dispatched from protected `main` for an existing tag. Both modes run unit tests and `:app:assembleRelease`; publishing `app-release-unsigned.apk` requires [protected release tags](docs/telemetry.md#protect-release-tags). Release notes state the build mode.
+- **Release** runs automatically with analytics disabled on pushed `v*` tags. Analytics-enabled releases require the [protected production setup](docs/telemetry.md#analytics-enabled-tag-releases) and are dispatched from protected `main` with a tag pointing to the exact dispatched commit. Both modes run unit tests and `:app:assembleRelease`; publishing `app-release-unsigned.apk` requires [protected release tags](docs/telemetry.md#protect-release-tags). Release notes state the build mode.
 - GitHub builds use no signing secrets. The unsigned APK must be signed before installation; signed builds remain local via `scripts/release.sh` with your existing key and password.
 
 ## What it can't do

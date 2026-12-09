@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing v* tag to release with analytics enabled
+        description: Existing v* tag on the main revision being dispatched
         required: true
         type: string
 
@@ -57,8 +57,8 @@ jobs:
               tag=$RELEASE_TAG
               if [[ "$tag" != v* || "$tag" == */* ]] || ! git check-ref-format "refs/tags/$tag" ||
                  ! sha=$(git rev-parse --verify --end-of-options "refs/tags/$tag^{commit}") ||
-                 ! git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
-                echo "Select an existing v* tag whose commit is on the dispatched main revision." >&2
+                 [[ "$sha" != "$GITHUB_SHA" ]]; then
+                echo "Select an existing v* tag that points to the exact main commit for this dispatch." >&2
                 exit 1
               fi
               ;;

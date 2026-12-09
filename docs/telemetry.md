@@ -109,8 +109,11 @@ organization scope or share them with pull request workflows.
 When `QP_RELEASE_ANALYTICS=enabled`, pushing the tag does not publish a
 release. Dispatch **Release** from `main` with the existing tag, for example
 `gh workflow run release.yml --ref main -f tag=v1.2.3`. Before requesting
-production approval, the workflow verifies that the tag resolves to a commit
-in canonical `main`'s history and passes that exact commit to the build.
+production approval, the workflow verifies that the tag points to the exact
+`main` commit selected by the dispatch and builds that commit. Older tags are
+rejected even if their commits are in `main`'s history. If `main` advances
+before dispatch, create a new version tag on the current `main` instead of
+moving the existing tag.
 Missing, invalid, or mismatched config fails the build without falling back
 to an analytics-disabled APK. The release notes report the selected build
 mode; `app-release-unsigned.apk` still requires local signing.
