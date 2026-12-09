@@ -393,7 +393,7 @@ private fun AppList(title: String, popup: Boolean, store: Store, back: () -> Uni
             popup && list.isEmpty() -> Hero(Tone.CALM, c.tr(R.string.good_news), c.tr(R.string.none_recent), Icons.Rounded.Check)
             popup -> {
                 Body(c.tr(R.string.recent_body))
-                list.forEach { AppCard(it, true) }
+                list.forEach { AppCard(it) }
             }
             else -> {
                 val risky = list.filter { it.verdict.level != Level.OK }
@@ -402,7 +402,7 @@ private fun AppList(title: String, popup: Boolean, store: Store, back: () -> Uni
                 else Hero(if (bad.isEmpty()) Tone.WARN else Tone.DANGER, c.tr(R.string.risky_title, risky.size), c.tr(R.string.risky_body), Icons.Rounded.Warning) {
                     if (bad.isNotEmpty()) Primary(c.tr(R.string.clean_up, bad.size), Tone.DANGER) { queue = bad.map { it.pkg } }
                 }
-                risky.forEach { AppCard(it, true) }
+                risky.forEach { AppCard(it) }
                 val fine = list.filter { it.verdict.level == Level.OK }
                 if (fine.isNotEmpty()) {
                     Text(c.tr(R.string.no_signs), Modifier.padding(top = 12.dp, start = 6.dp), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Sage)
@@ -431,7 +431,7 @@ private fun AppLine(app: PhoneApp) = Row(Modifier.fillMaxWidth().padding(horizon
 }
 
 @Composable
-private fun AppCard(app: PhoneApp, removable: Boolean) {
+private fun AppCard(app: PhoneApp) {
     val c = LocalContext.current
     val (tag, tone) = when (app.verdict.level) {
         Level.BAD -> c.tr(R.string.probably_remove) to Tone.DANGER
@@ -453,7 +453,7 @@ private fun AppCard(app: PhoneApp, removable: Boolean) {
                     Row { Text("•", fontSize = 17.sp, color = tone.ink); Spacer(Modifier.width(10.dp)); Body(c.tr(r), size = 17) }
                 }
             }
-            if (removable) Secondary(c.tr(R.string.remove_app, app.name), Tone.DANGER) { c.go(Phone.uninstall(app.pkg)) }
+            Secondary(c.tr(R.string.remove_app, app.name), Tone.DANGER) { c.go(Phone.uninstall(app.pkg)) }
         }
     }
 }
