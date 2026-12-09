@@ -51,9 +51,22 @@ a current grant, the backend does not initialize Firebase. A grant reconciles
 analytics storage before enabling collection; ads storage, ads user data, ads
 personalization, ad ID collection, and automatic screen reporting stay off.
 
-## Analytics-enabled tag releases
+## Protect release tags
 
 Pushing a `v*` tag automatically builds a `disabled` release by default.
+Before publishing in either mode, the repository owner must create an active
+GitHub tag ruleset named **Protect release tags**. Target tags matching `v*`
+(`refs/tags/v*` in the API, such as `v1.2.3`, with no `/`), with no exclusions.
+Enable **Restrict updates** and **Restrict deletions**, allow tag creation,
+and leave the bypass list empty, including for administrators. The workflow
+token can check the rule but cannot read its bypass list. Keep the ruleset
+enforced throughout publication; use a new version tag to correct a release.
+Before publishing, the workflow re-resolves the remote tag and aborts if it
+no longer points to the commit used for the APK. The ruleset prevents changes
+between that check and publication.
+
+## Analytics-enabled tag releases
+
 Only the repository release owner should set
 the GitHub Actions repository variable `QP_RELEASE_ANALYTICS` to `enabled`,
 after the revocable consent slice has landed and privacy sign-off is recorded.

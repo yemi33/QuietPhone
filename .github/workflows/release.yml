@@ -55,7 +55,7 @@ jobs:
               ;;
             workflow_dispatch:enabled)
               tag=$RELEASE_TAG
-              if [[ "$tag" != v* ]] || ! git check-ref-format "refs/tags/$tag" ||
+              if [[ "$tag" != v* || "$tag" == */* ]] || ! git check-ref-format "refs/tags/$tag" ||
                  ! sha=$(git rev-parse --verify --end-of-options "refs/tags/$tag^{commit}") ||
                  ! git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
                 echo "Select an existing v* tag whose commit is on the dispatched main revision." >&2
@@ -127,10 +127,46 @@ jobs:
           ./gradlew --no-configuration-cache --no-build-cache -PqpAnalytics=true \
             :app:testDebugUnitTest :app:assembleRelease
       - name: Publish GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.source.outputs.tag }}
+          BUILT_SHA: ${{ needs.source.outputs.sha }}
         run: |
+          ruleset_id=$(gh api --paginate "repos/$GH_REPO/rulesets?includes_parents=false" --jq '
+            .[] | select(.name == "Protect release tags" and .target == "tag" and .enforcement == "active") | .id
+          ')
+          if [[ ! "$ruleset_id" =~ ^[0-9]+$ ]]; then
+            echo "Configure the active Protect release tags ruleset before publishing." >&2
+            exit 1
+          fi
+          # The workflow token cannot see bypass actors; the release owner must leave that list empty.
+          protected=$(gh api "repos/$GH_REPO/rulesets/$ruleset_id" --jq '
+            .target == "tag" and .enforcement == "active" and
+            .conditions.ref_name.include == ["refs/tags/v*"] and .conditions.ref_name.exclude == [] and
+            ([.rules[].type] | index("update") != null and index("deletion") != null) and
+            (.bypass_actors // []) == []
+          ')
+          if [[ "$protected" != true ]]; then
+            echo "The Protect release tags ruleset must block updates and deletions for v* tags without exceptions." >&2
+            exit 1
+          fi
+
+          ref="refs/tags/$TAG"
+          if ! remote_refs=$(git ls-remote --exit-code origin "$ref" "$ref^{}"); then
+            echo "Could not resolve release tag $TAG on origin." >&2
+            exit 1
+          fi
+          live_sha=$(awk -v ref="$ref" '
+            $2 == ref { tip = $1 }
+            $2 == ref "^{}" { peeled = $1 }
+            END { print (peeled ? peeled : tip) }
+          ' <<< "$remote_refs")
+          if [[ "$live_sha" != "$BUILT_SHA" ]]; then
+            echo "Release tag $TAG no longer points to the built commit $BUILT_SHA." >&2
+            exit 1
+          fi
+
           gh release create "$TAG" app/build/outputs/apk/release/app-release-unsigned.apk \
             --verify-tag --title "$TAG" --notes "Analytics build mode: $ANALYTICS_MODE." --generate-notes
