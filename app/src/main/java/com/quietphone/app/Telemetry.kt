@@ -45,7 +45,6 @@ internal class TelemetryDispatcher(
         val throttles = Throttles()
     }
 
-    private val sendLock = Any()
     // The queue itself stamps each entry with its generation; cancelling it also rejects stale producers.
     @Volatile private var active = sink?.let {
         val consent = consentStore.read()
@@ -74,40 +73,32 @@ internal class TelemetryDispatcher(
         if (consent == TelemetryConsent.GRANTED) {
             if (sink == null) return false
             if (active != null) return true
+            if (!consentStore.write(consent) || !sink.reconcileConsent(consent)) return false
+            active = Generation()
+            return true
         }
         val previous = active
         active = null
         previous?.queue?.cancel()
-        // Only a send already admitted by the worker can be in flight; wait for it before returning.
-        return synchronized(sendLock) {
-            if (consent == TelemetryConsent.GRANTED) {
-                if (!consentStore.write(consent) || sink?.reconcileConsent(consent) != true) return@synchronized false
-                active = Generation()
-                true
-            } else {
-                val stopped = sink?.reconcileConsent(consent) != false
-                consentStore.write(consent) && stopped
-            }
-        }
+        val stopped = sink?.reconcileConsent(consent) != false
+        return consentStore.write(consent) && stopped
     }
 
     private fun drain(sink: TelemetrySink) {
         val generation = active ?: return
         while (active === generation) {
             val event = generation.queue.tryReceive().getOrNull() ?: return
-            synchronized(sendLock) {
+            val now = nowMillis()
+            while (attempts.isNotEmpty() && now - attempts.first() >= 60 * MINUTE) attempts.removeFirst()
+            if (attempts.size < 200 && generation.throttles.allow(event, now)) {
+                val payload = event.toPayload()
+                // This check admits the send; revocation never waits on an admitted call.
                 if (active !== generation) return
-                val now = nowMillis()
-                while (attempts.isNotEmpty() && now - attempts.first() >= 60 * MINUTE) attempts.removeFirst()
-                if (attempts.size < 200 && generation.throttles.allow(event, now)) {
-                    val payload = event.toPayload()
-                    if (active !== generation) return
-                    attempts.addLast(now)
-                    try {
-                        sink.send(payload)
-                    } catch (_: Exception) {
-                        log.warning("Telemetry sink failed")
-                    }
+                attempts.addLast(now)
+                try {
+                    sink.send(payload)
+                } catch (_: Exception) {
+                    log.warning("Telemetry sink failed")
                 }
             }
         }

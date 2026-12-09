@@ -86,7 +86,7 @@ version starts off. Unknown, denied, and disabled-backend states drop all
 events immediately. Grants open collection only after a successful durable
 write and backend activation. Revocation closes the local gate before
 discarding its queue, disabling and resetting the SDK, and saving the change;
-a sink call already admitted cannot be recalled. A failed write
+it does not wait for any already-admitted sink call. A failed write
 keeps the process off, reports failure to the consent owner, and attempts to
 clear stored consent. If storage also refuses the cleanup, the caller must
 treat persistence as unresolved; a previously saved grant may remain on disk.

@@ -179,32 +179,32 @@ class TelemetryTest {
         assertEquals(listOf(background.toPayload()), f.received)
     }
 
-    @Test fun workerCannotDrainQueuedEntriesWhileARevokeWaitsForAnInFlightSend() {
+    @Test fun revocationPersistsAndDropsQueuedEventsWhileASendIsInFlight() {
         val f = Fixture()
         f.consent(TelemetryConsent.GRANTED)
         val sending = CountDownLatch(1)
         val finishSend = CountDownLatch(1)
         f.beforeSend = {
             sending.countDown()
-            await(finishSend)
+            finishSend.await()
         }
         f.dispatcher.record(foreground)
         f.dispatcher.record(background)
         val drain = onThread(f.worker::drain)
         try {
             await(sending)
-            val revoke = FutureTask { f.dispatcher.setConsent(TelemetryConsent.DENIED) }
-            val revoker = thread(isDaemon = true) { revoke.run() }
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (revoker.state != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.yield()
-            assertEquals(Thread.State.BLOCKED, revoker.state)
-            f.dispatcher.record(background)
-            finishSend.countDown()
+            val revoke = onThread { f.dispatcher.setConsent(TelemetryConsent.DENIED) }
             assertTrue(revoke.get(5, TimeUnit.SECONDS))
-            drain.get(5, TimeUnit.SECONDS)
+            f.dispatcher.record(background)
+
+            val restarted = Fixture(f.disk)
+            assertEquals(TelemetryConsent.DENIED, restarted.store.read())
+            restarted.recordAndDrain(foreground)
+            assertTrue(restarted.received.isEmpty())
         } finally {
             finishSend.countDown()
         }
+        drain.get(5, TimeUnit.SECONDS)
         assertEquals(listOf(foreground.toPayload()), f.received)
     }
 
