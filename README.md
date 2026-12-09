@@ -61,7 +61,7 @@ QuietPhone is built around one idea: **if they're going to tap it anyway, make s
 ## Privacy
 
 - Nothing on the screen is saved or sent anywhere. Field *names* are read to spot card forms; what is typed is never read.
-- No accounts, no analytics, no server. The only things that leave the phone are DNS lookups and texts to the one number family enters.
+- No accounts or QuietPhone server. Default builds include no analytics; only DNS lookups and texts to the number family enters leave the phone. An [optional build mode](docs/telemetry.md) includes Firebase Analytics with collection off by default.
 - The person can always see that family was told: every text also shows as a notification on their own phone.
 
 ## Set it up on their phone (about 15 minutes)
@@ -117,10 +117,14 @@ Then use **Family settings › Strong lock**. To undo it, tap **Give up phone-ow
 - The key never goes into the repo: `.gitignore` excludes `.jks` files.
 - If the phone has a debug build, uninstall it first. Android won't replace an app signed with a different key.
 
+`./scripts/release.sh` defaults to analytics disabled and needs no Firebase JSON.
+`./scripts/release.sh --analytics-enabled` checks both variant configs against the
+[approved Firebase projects](docs/telemetry.md#build-and-verify) before prompting for the signing key.
+
 ## CI / Release
 
-- **CI** runs on pull requests and pushes to `main`: JDK 25, Gradle caching, `:app:testDebugUnitTest`, and `:app:assembleDebug`. The `adtest` module has no unit tests. Emulator tests, including `scripts/e2e.sh`, remain manual.
-- **Release** runs on pushed `v*` tags: the same unit tests and `:app:assembleRelease`, then a GitHub Release titled with the tag and auto-generated notes, attaching `app-release-unsigned.apk`.
+- **CI** runs on pull requests and pushes to `main`: JDK 25, Gradle caching, `:app:testDebugUnitTest`, and an analytics-disabled debug APK. It also compiles both analytics-enabled variants and checks their merged manifests using disposable, nonfunctional configs. No Firebase secrets are needed. The `adtest` module has no unit tests. Emulator tests, including `scripts/e2e.sh`, remain manual.
+- **Release** runs automatically with analytics disabled on pushed `v*` tags. Analytics-enabled releases require the [protected production setup](docs/telemetry.md#analytics-enabled-tag-releases) and are dispatched from protected `main` with a tag pointing to the exact dispatched commit. Both modes run unit tests and `:app:assembleRelease`; publishing `app-release-unsigned.apk` requires [protected release tags](docs/telemetry.md#protect-release-tags). Release notes state the build mode.
 - GitHub builds use no signing secrets. The unsigned APK must be signed before installation; signed builds remain local via `scripts/release.sh` with your existing key and password.
 
 ## What it can't do

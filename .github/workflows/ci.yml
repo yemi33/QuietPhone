@@ -22,4 +22,80 @@ jobs:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v6
       - name: Unit tests and debug APK
-        run: ./gradlew --no-configuration-cache :app:testDebugUnitTest :app:assembleDebug
+        run: ./gradlew --no-configuration-cache -PqpAnalytics=false :app:testDebugUnitTest :app:assembleDebug
+      - name: Compile analytics mode with offline fixtures and check merged manifests
+        shell: bash
+        env:
+          QP_FIREBASE_DEBUG_PROJECT_ID: demo-quietphone-debug
+          QP_FIREBASE_RELEASE_PROJECT_ID: demo-quietphone-release
+        run: |
+          debug_config=app/src/debug/google-services.json
+          release_config=app/src/release/google-services.json
+          if [[ -e "$debug_config" || -L "$debug_config" || -e "$release_config" || -L "$release_config" ]]; then
+            echo "Expected a checkout without Firebase configs." >&2
+            exit 1
+          fi
+          trap 'rm -f "$debug_config" "$release_config"' EXIT
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          for variant, app_id in (("debug", "1"), ("release", "2")):
+              path = Path(f"app/src/{variant}/google-services.json")
+              path.parent.mkdir(parents=True, exist_ok=True)
+              with path.open("x", encoding="utf-8") as config:
+                  json.dump({
+                      "project_info": {
+                          "project_id": os.environ[f"QP_FIREBASE_{variant.upper()}_PROJECT_ID"],
+                          "project_number": "000000000000",
+                      },
+                      "client": [{
+                          "client_info": {
+                              "mobilesdk_app_id": f"1:000000000000:android:{app_id * 32}",
+                              "android_client_info": {"package_name": "com.quietphone.app"},
+                          },
+                          "api_key": [{"current_key": "not-a-real-api-key"}],
+                      }],
+                      "configuration_version": "1",
+                  }, config)
+          PY
+          python3 scripts/check-analytics-config.py
+          ./gradlew --no-configuration-cache --no-build-cache -PqpAnalytics=true \
+            :app:compileDebugKotlin :app:compileReleaseKotlin \
+            :app:processDebugMainManifest :app:processReleaseMainManifest
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          android = "{http://schemas.android.com/apk/res/android}"
+          required_off = {
+              "firebase_analytics_collection_enabled",
+              "google_analytics_default_allow_analytics_storage",
+              "google_analytics_default_allow_ad_storage",
+              "google_analytics_default_allow_ad_user_data",
+              "google_analytics_default_allow_ad_personalization_signals",
+              "google_analytics_adid_collection_enabled",
+              "google_analytics_automatic_screen_reporting_enabled",
+          }
+          forbidden_permissions = {
+              "com.google.android.gms.permission.AD_ID",
+              "android.permission.ACCESS_ADSERVICES_AD_ID",
+          }
+          for variant in ("debug", "release"):
+              path = Path("app/build/intermediates/merged_manifest") / variant
+              root = ET.parse(path / f"process{variant.title()}MainManifest/AndroidManifest.xml").getroot()
+              metadata = {
+                  node.get(android + "name"): node.get(android + "value")
+                  for node in root.findall("application/meta-data")
+              }
+              for name in sorted(required_off):
+                  if metadata.get(name) != "false":
+                      raise SystemExit(f"{variant}: {name} must be false in the merged manifest")
+              for node in root:
+                  if node.tag.startswith("uses-permission") and node.get(android + "name") in forbidden_permissions:
+                      raise SystemExit(f"{variant}: advertising ID permission in the merged manifest")
+              for provider in root.findall("application/provider"):
+                  if provider.get(android + "name") == "com.google.firebase.provider.FirebaseInitProvider":
+                      raise SystemExit(f"{variant}: Firebase auto-init provider in the merged manifest")
+          PY
