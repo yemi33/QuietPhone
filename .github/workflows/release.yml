@@ -10,10 +10,33 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    environment: ${{ vars.QP_RELEASE_ANALYTICS == 'enabled' && 'analytics-production' || 'analytics-disabled' }}
+    env:
+      ANALYTICS_MODE: ${{ vars.QP_RELEASE_ANALYTICS || 'disabled' }}
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate analytics mode and tag source
+        shell: bash
+        run: |
+          case "$ANALYTICS_MODE" in
+            disabled) ;;
+            enabled)
+              if [[ "$GITHUB_REPOSITORY" != "yemi33/QuietPhone" ]] ||
+                 ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+                echo "Analytics-enabled releases must tag a commit on yemi33/QuietPhone main." >&2
+                exit 1
+              fi
+              ;;
+            *)
+              echo "QP_RELEASE_ANALYTICS must be disabled or enabled." >&2
+              exit 1
+              ;;
+          esac
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -22,8 +45,37 @@ jobs:
         with:
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: ${{ env.ANALYTICS_MODE == 'enabled' }}
       - name: Unit tests and unsigned release APK
-        run: ./gradlew --no-configuration-cache :app:testDebugUnitTest :app:assembleRelease
+        if: env.ANALYTICS_MODE == 'disabled'
+        run: ./gradlew --no-configuration-cache -PqpAnalytics=false :app:testDebugUnitTest :app:assembleRelease
+      - name: Unit tests and unsigned analytics-enabled release APK
+        if: env.ANALYTICS_MODE == 'enabled'
+        shell: bash
+        env:
+          QP_FIREBASE_DEBUG_PROJECT_ID: ${{ vars.QP_FIREBASE_DEBUG_PROJECT_ID }}
+          QP_FIREBASE_RELEASE_PROJECT_ID: ${{ vars.QP_FIREBASE_RELEASE_PROJECT_ID }}
+          QP_FIREBASE_DEBUG_JSON: ${{ secrets.QP_FIREBASE_DEBUG_JSON }}
+          QP_FIREBASE_RELEASE_JSON: ${{ secrets.QP_FIREBASE_RELEASE_JSON }}
+        run: |
+          : "${QP_FIREBASE_DEBUG_JSON:?Missing QP_FIREBASE_DEBUG_JSON secret}"
+          : "${QP_FIREBASE_RELEASE_JSON:?Missing QP_FIREBASE_RELEASE_JSON secret}"
+          debug_config=app/src/debug/google-services.json
+          release_config=app/src/release/google-services.json
+          if [[ -e "$debug_config" || -L "$debug_config" || -e "$release_config" || -L "$release_config" ]]; then
+            echo "Expected a checkout without Firebase configs." >&2
+            exit 1
+          fi
+          umask 077
+          trap 'rm -f "$debug_config" "$release_config"' EXIT
+          mkdir -p app/src/{debug,release}
+          printf '%s\n' "$QP_FIREBASE_DEBUG_JSON" > "$debug_config"
+          printf '%s\n' "$QP_FIREBASE_RELEASE_JSON" > "$release_config"
+          unset QP_FIREBASE_DEBUG_JSON QP_FIREBASE_RELEASE_JSON
+          python3 scripts/check-analytics-config.py
+          ./gradlew --no-configuration-cache --no-build-cache -PqpAnalytics=true \
+            :app:testDebugUnitTest :app:assembleRelease
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -31,4 +83,4 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" app/build/outputs/apk/release/app-release-unsigned.apk \
-            --verify-tag --title "$TAG" --generate-notes
+            --verify-tag --title "$TAG" --notes "Analytics build mode: $ANALYTICS_MODE." --generate-notes

@@ -8,17 +8,28 @@ code only calls `Telemetry.record` with a typed event.
 
 ## Build and verify
 
-- Default (no Firebase config required): `./gradlew :app:assembleDebug
-  :app:assembleRelease :app:testDebugUnitTest`.
+- Disabled (no Firebase config required): `./gradlew --no-configuration-cache
+  -PqpAnalytics=false :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest`.
 - The Firebase project owner must supply the Android config for
   `com.quietphone.app` from **separate development and production projects**.
   Place them at `app/src/debug/google-services.json` and
   `app/src/release/google-services.json`, respectively. Both are required in
-  enabled mode. Do not use `app/google-services.json`; the build rejects it and
-  never substitutes a config from another variant or location. Do not commit
-  either file. Once supplied, run `./gradlew -PqpAnalytics=true
+  enabled mode, including when running debug tests and building a release in
+  one command. Do not use `google-services.json` at the repository or `app/`
+  root; the release preflight rejects both. Gradle never substitutes a config
+  from another variant or location. Do not commit either file. Once supplied,
+  run `./gradlew --no-configuration-cache -PqpAnalytics=true
   :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest`. No build
   type, package name, signing setting, or existing build task changes.
+- For a signed local APK, use `./scripts/release.sh` (disabled) or
+  `./scripts/release.sh --analytics-enabled`. In enabled mode, set
+  `QP_FIREBASE_DEBUG_PROJECT_ID` and `QP_FIREBASE_RELEASE_PROJECT_ID` to the
+  separate project IDs provided by the release owner, not values copied from
+  the files being checked. `python3 scripts/check-analytics-config.py` checks
+  both files against those IDs and the Android package without printing their
+  contents. The release script runs it before touching the signing key or
+  prompting for a password. The key and the `QuietPhone-release.apk` filename
+  don't change between modes.
 - Use a dedicated test emulator with fresh QuietPhone data. Run
   `./gradlew -PqpAnalytics=true :app:connectedDebugAndroidTest
   -Pandroid.testInstrumentationRunnerArguments.class=com.quietphone.app.TelemetryBackendTest`.
@@ -39,6 +50,26 @@ AD_ID permission and auto-init provider through manifest merging. Without
 a current grant, the backend does not initialize Firebase. A grant reconciles
 analytics storage before enabling collection; ads storage, ads user data, ads
 personalization, ad ID collection, and automatic screen reporting stay off.
+
+## Analytics-enabled tag releases
+
+Tag builds default to `disabled`. Only the repository release owner should set
+the GitHub Actions repository variable `QP_RELEASE_ANALYTICS` to `enabled`,
+after the revocable consent slice has landed and privacy sign-off is recorded.
+Before setting it, provision the `analytics-production` GitHub environment
+with required release reviewers (prevent self-review) and allow deployments
+from `v*` tags only. Keep the `analytics-disabled` environment unrestricted
+and free of secrets.
+
+Set `QP_FIREBASE_DEBUG_PROJECT_ID` and `QP_FIREBASE_RELEASE_PROJECT_ID` as
+approved variables in `analytics-production`, and store the corresponding
+raw configs as environment secrets `QP_FIREBASE_DEBUG_JSON` and
+`QP_FIREBASE_RELEASE_JSON`. Do not set these secrets at repository or
+organization scope or share them with pull request workflows. The release
+job also checks that the tag points to a commit on the canonical `main`.
+Missing, invalid, or mismatched config fails the build without falling back
+to an analytics-disabled APK. The release notes report the selected build
+mode; `app-release-unsigned.apk` still requires local signing.
 
 ## Custom events (schema v1)
 

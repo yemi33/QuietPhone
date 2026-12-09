@@ -4,6 +4,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+ANALYTICS=false
+case "$#" in
+  0) ;;
+  1)
+    if [ "$1" != "--analytics-enabled" ]; then
+      echo "Usage: $0 [--analytics-enabled]" >&2
+      exit 2
+    fi
+    python3 scripts/check-analytics-config.py
+    ANALYTICS=true
+    ;;
+  *)
+    echo "Usage: $0 [--analytics-enabled]" >&2
+    exit 2
+    ;;
+esac
+
 KEY="${QP_KEYSTORE:-$HOME/QuietPhone-signing/quietphone-release.jks}"
 if [ -z "${JAVA_HOME:-}" ] && [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then
   export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
@@ -29,7 +46,7 @@ fi
 export QP_KEYSTORE="$KEY" QP_KEY_PASSWORD
 
 # No configuration cache, so the password is never written into Gradle's cache.
-./gradlew --no-configuration-cache -q :app:testDebugUnitTest :app:assembleRelease
+./gradlew --no-configuration-cache "-PqpAnalytics=$ANALYTICS" -q :app:testDebugUnitTest :app:assembleRelease
 cp app/build/outputs/apk/release/app-release.apk QuietPhone-release.apk
 
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
