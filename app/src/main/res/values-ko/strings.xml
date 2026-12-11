@@ -57,6 +57,8 @@
     <string name="unknown">알 수 없는 앱 설정</string>
     <string name="c_access">광고 가리기, 설치 잠금, 설정 보호</string>
     <string name="access">접근성 설정</string>
+    <string name="status_done">완료</string>
+    <string name="status_needs_attention">확인 필요</string>
     <string name="h_texts">보호자 문자</string>
     <string name="t_number">할 일: 아래에 전화번호를 넣으세요.</string>
     <string name="t_allow">할 일: 문자 보내기를 허용하세요.</string>

@@ -57,6 +57,8 @@
     <string name="unknown">Unknown app settings</string>
     <string name="c_access">Ad covers, install lock and settings protection</string>
     <string name="access">Accessibility settings</string>
+    <string name="status_done">Done</string>
+    <string name="status_needs_attention">Needs attention</string>
     <string name="h_texts">Caretaker texts</string>
     <string name="t_number">To do: add a phone number below.</string>
     <string name="t_allow">To do: allow texting.</string>
