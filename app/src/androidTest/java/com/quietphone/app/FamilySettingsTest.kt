@@ -194,12 +194,20 @@ class FamilySettingsTest {
             Live.guard.value = false
             openFamily()
             val access = ui.onNodeWithText(s(R.string.access))
-            access.assert(hasContentDescription(s(R.string.status_needs_attention)))
+            access.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, s(R.string.status_needs_attention)))
             ui.runOnIdle { Live.guard.value = true }
-            access.assert(hasContentDescription(s(R.string.status_done)))
+            access.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, s(R.string.status_done)))
         } finally {
             Live.guard.value = wasLive
         }
+    }
+
+    @Test fun privateDnsRowMergesItsLabelAndStatusWithoutAnAction() {
+        openFamily()
+        val status = s(if (Phone.privateDnsConflict(ctx)) R.string.status_needs_attention else R.string.status_done)
+        ui.onNodeWithText(s(R.string.c_dns)).performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, status) and !hasClickAction())
+        ui.onAllNodes(hasContentDescription(status), useUnmergedTree = true).assertCountEquals(0)
     }
 
     // ---------- caretaker texts ----------

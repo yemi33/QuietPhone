@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -145,9 +147,9 @@ private fun Page(title: String?, back: (() -> Unit)? = null, top: (@Composable (
 private fun Body(text: String, color: Color = Muted, size: Int = 19) = Text(text, fontSize = size.sp, lineHeight = (size * 1.4).sp, color = color)
 
 @Composable
-private fun Bubble(icon: ImageVector?, tone: Tone, size: Dp = 56.dp, filled: Boolean = false, contentDescription: String? = null) {
+private fun Bubble(icon: ImageVector?, tone: Tone, size: Dp = 56.dp, filled: Boolean = false) {
     Box(Modifier.size(size).clip(CircleShape).background(if (filled) tone.ink else tone.soft), contentAlignment = Alignment.Center) {
-        if (icon != null) Icon(icon, contentDescription, Modifier.size(size * 0.5f), tint = if (filled) Color.White else tone.ink)
+        if (icon != null) Icon(icon, null, Modifier.size(size * 0.5f), tint = if (filled) Color.White else tone.ink)
         else Image(painterResource(R.drawable.ic_shield), null, Modifier.size(size * 0.55f))
     }
 }
@@ -224,16 +226,18 @@ private fun SRow(
     title: String, sub: String? = null, icon: ImageVector? = null, tone: Tone = Tone.PLAIN,
     done: Boolean? = null, checked: Boolean? = null, last: Boolean = false, onClick: (() -> Unit)? = null,
 ) {
-    val c = LocalContext.current
-    val m = when {
+    val action = when {
         checked != null -> Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = { onClick?.invoke() })
         onClick != null -> Modifier.clickable(onClick = onClick)
         else -> Modifier
     }
-    Row(m.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    val status = if (done == null) Modifier else {
+        val description = LocalContext.current.tr(if (done) R.string.status_done else R.string.status_needs_attention)
+        Modifier.semantics(mergeDescendants = true) { stateDescription = description }
+    }
+    Row(action.then(status).fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
-            done != null -> Bubble(if (done) Icons.Rounded.Check else Icons.Rounded.Warning, if (done) Tone.CALM else Tone.WARN, 36.dp,
-                contentDescription = c.tr(if (done) R.string.status_done else R.string.status_needs_attention))
+            done != null -> Bubble(if (done) Icons.Rounded.Check else Icons.Rounded.Warning, if (done) Tone.CALM else Tone.WARN, 36.dp)
             icon != null -> Bubble(icon, tone, 40.dp)
         }
         if (done != null || icon != null) Spacer(Modifier.width(14.dp))
