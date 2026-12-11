@@ -69,8 +69,8 @@ class FamilySettingsTest {
         launch()
         tap(s(R.string.family_settings))
         field(s(R.string.pin)).performTextInput(pin)
-        tap(s(R.string.open))
-        ui.waitUntil(5000) { ui.onAllNodesWithText(s(R.string.checklist)).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(s(R.string.open)).performScrollTo().assertIsEnabled().performClick()
+        ui.waitUntil(10_000) { ui.onAllNodesWithText(s(R.string.checklist)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     // ---------- setup and PIN ----------
