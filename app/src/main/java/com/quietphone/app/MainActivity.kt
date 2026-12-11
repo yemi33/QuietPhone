@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -40,6 +41,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -222,8 +226,16 @@ private fun SRow(
     title: String, sub: String? = null, icon: ImageVector? = null, tone: Tone = Tone.PLAIN,
     done: Boolean? = null, checked: Boolean? = null, last: Boolean = false, onClick: (() -> Unit)? = null,
 ) {
-    val m = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-    Row(m.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    val action = when {
+        checked != null -> Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = { onClick?.invoke() })
+        onClick != null -> Modifier.clickable(onClick = onClick)
+        else -> Modifier
+    }
+    val status = if (done == null) Modifier else {
+        val description = LocalContext.current.tr(if (done) R.string.status_done else R.string.status_needs_attention)
+        Modifier.semantics(mergeDescendants = true) { stateDescription = description }
+    }
+    Row(action.then(status).fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
             done != null -> Bubble(if (done) Icons.Rounded.Check else Icons.Rounded.Warning, if (done) Tone.CALM else Tone.WARN, 36.dp)
             icon != null -> Bubble(icon, tone, 40.dp)
@@ -234,7 +246,8 @@ private fun SRow(
             if (sub != null) Text(sub, fontSize = 16.sp, lineHeight = 22.sp, color = Muted)
         }
         when {
-            checked != null -> Switch(checked, { onClick?.invoke() }, Modifier.padding(start = 12.dp),
+            // Keep the spacing of the interactive switch while the row handles input.
+            checked != null -> Switch(checked, onCheckedChange = null, Modifier.padding(start = 12.dp).minimumInteractiveComponentSize(),
                 colors = SwitchDefaults.colors(checkedTrackColor = Sage, uncheckedTrackColor = Line, uncheckedBorderColor = Color(0xFFB9B6AB)))
             onClick != null -> Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.padding(start = 8.dp), tint = Muted)
         }

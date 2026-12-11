@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Instrumentation.ActivityResult
 import android.content.Context
 import android.provider.Settings
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -67,8 +69,8 @@ class FamilySettingsTest {
         launch()
         tap(s(R.string.family_settings))
         field(s(R.string.pin)).performTextInput(pin)
-        tap(s(R.string.open))
-        ui.waitUntil(5000) { ui.onAllNodesWithText(s(R.string.checklist)).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(s(R.string.open)).performScrollTo().assertIsEnabled().performClick()
+        ui.waitUntil(10_000) { ui.onAllNodesWithText(s(R.string.checklist)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     // ---------- setup and PIN ----------
@@ -139,9 +141,19 @@ class FamilySettingsTest {
 
     @Test fun adCoverSwitchSavesAndRestores() {
         openFamily()
+        val title = s(R.string.h_covers)
+        val switch = ui.onNodeWithText(title)
+        switch.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).assertIsOn()
+        ui.onNode(hasClickAction() and hasAnyDescendant(hasText(title)), useUnmergedTree = true)
+            .assert(!hasAnyDescendant(hasClickAction()))
+
         assertTrue(store.coverAds)
-        tap(s(R.string.h_covers)); assertFalse(store.coverAds)
-        tap(s(R.string.h_covers)); assertTrue(store.coverAds)
+        switch.performScrollTo().performTouchInput { click(percentOffset(0.1f, 0.5f)) }
+        switch.assertIsOff()
+        assertFalse(store.coverAds)
+        switch.performScrollTo().performTouchInput { click(percentOffset(0.9f, 0.5f)) }
+        switch.assertIsOn()
+        assertTrue(store.coverAds)
     }
 
     @Test fun installLockSwitchAndFifteenMinuteWindow() {
@@ -174,6 +186,28 @@ class FamilySettingsTest {
         tap(s(R.string.access))
         intended(hasAction(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         assertTrue(store.settingsOpenUntil in now + 4 * 60_000..now + 5 * 60_000)
+    }
+
+    @Test fun accessibilityChecklistRowDescribesItsStatus() {
+        val wasLive = Live.guard.value
+        try {
+            Live.guard.value = false
+            openFamily()
+            val access = ui.onNodeWithText(s(R.string.access))
+            access.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, s(R.string.status_needs_attention)))
+            ui.runOnIdle { Live.guard.value = true }
+            access.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, s(R.string.status_done)))
+        } finally {
+            Live.guard.value = wasLive
+        }
+    }
+
+    @Test fun privateDnsRowMergesItsLabelAndStatusWithoutAnAction() {
+        openFamily()
+        val status = s(if (Phone.privateDnsConflict(ctx)) R.string.status_needs_attention else R.string.status_done)
+        ui.onNodeWithText(s(R.string.c_dns)).performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, status) and !hasClickAction())
+        ui.onAllNodes(hasContentDescription(status), useUnmergedTree = true).assertCountEquals(0)
     }
 
     // ---------- caretaker texts ----------
